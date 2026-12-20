@@ -95,6 +95,9 @@
       html {
         background: var(--seam-ground);
         scrollbar-color: var(--seam-rule-strong) var(--seam-ground);
+        /* Keeps iOS from enlarging the text when the phone turns sideways. */
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
       }
 
       body {
@@ -185,9 +188,51 @@
       }
 
       .bar nav a {
+        position: relative;
         padding-block: 0.625rem 0.125rem;
         text-decoration-thickness: 2px;
         text-underline-offset: 0.3em;
+      }
+
+      /* A finger needs 44 px: each link's hit area reaches past its text. */
+      .bar nav a::after {
+        content: "";
+        position: absolute;
+        inset: -0.25rem -0.5rem;
+      }
+
+      /* Phones: a lower band, so that more of the demo fits on the first screen. */
+      @media (max-width: 30rem) {
+        .bar .wrap {
+          row-gap: 0.625rem;
+          padding-block: 1rem 0.75rem;
+        }
+
+        .name {
+          font-size: 2.75rem;
+        }
+      }
+
+      /* Phones held sideways: the screen is short, so the band is too. */
+      @media (max-height: 32rem) and (orientation: landscape) {
+        .bar .wrap {
+          row-gap: 0.5rem;
+          padding-block: 0.75rem 0.5rem;
+        }
+
+        .name {
+          font-size: 2.75rem;
+        }
+
+        /* Beside the name, not under it. */
+        .line {
+          flex: 1 1 24ch;
+          max-width: 62ch;
+        }
+
+        body > main {
+          padding-block-start: 1rem;
+        }
       }
 
       main {

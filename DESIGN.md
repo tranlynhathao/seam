@@ -164,7 +164,9 @@ The component is its own container (`container: pano / inline-size`), so it lays
 - From a 58rem container: two columns, a control rail of minmax(17rem, 20.5rem) beside the easel; below, the sections run full width.
 - Ladder: a table above 54rem with a bar column from 64rem; at 54rem and below, each version becomes a block (name, then bar, time and speed-up, then counts, then its mark).
 - At 36rem and below the matrix drops its "V0 has" column and the stage table its bars, so that all five versions' marks fit on a phone.
-- The standalone page centres a column of min(100% − 2.5rem, 84rem).
+- The standalone page centres a column of min(100% − 2.5rem, 84rem). Its header band tightens below 30rem and on landscape phones (32rem tall or less), where the line sits beside the name.
+- Hover styles apply only where the pointer can hover. On a coarse pointer every control is at least 2.75rem tall.
+- In one column, a finished run scrolls the print into view; in two columns the print is already beside the button.
 - Rhythm: 0.375–0.75rem inside groups, 1.375–1.75rem between groups, clamp(2.5rem, 6vw, 4rem) between sections.
 
 ## Elevation & Depth
@@ -179,7 +181,7 @@ Square corners throughout (radius 0), like easel blades. Rules one CSS pixel, ha
 
 ### Buttons
 - **Shape:** square (0).
-- **Primary (Stitch):** silver black on print white by day, print white on warm black by night; 3.25rem tall, Archivo 750 at width 72%. Hover: 90% opacity; active: down 1 px; busy: 60% opacity with `aria-busy`.
+- **Primary (Stitch):** silver black on print white by day, print white on warm black by night; 3.25rem tall, Archivo 750 at width 72%. Hover: 90% opacity; active: down 1 px; busy (with `aria-busy`) and disabled: an opaque fill of 60% action colour in the ground, never see-through. It sticks to the bottom of the screen, above the safe area and inside a 0.75rem band of ground colour, while the form above it scrolls, so a phone can stitch from the first screen.
 - **Secondary (Download, Swap left and right):** a 1 px outline on fibre print, 2.75rem tall, Lucide icon at 1.125em. Download's outline is silver black; Swap's is the quieter strong rule, turning to the selection colour on hover.
 
 ### Segmented controls (size, versions, file format)
@@ -193,7 +195,7 @@ Square corners throughout (radius 0), like easel blades. Rules one CSS pixel, ha
 - Text tabs on a shared rule; the selected tab has a 2 px underline in ink. Arrow keys move between them.
 
 ### The print (signature component)
-- The panorama on a fibre-print sheet inside the easel's yellow frame, cut into one band per version that ran. Each band starts as paper white and develops when its version finishes (the veil fades over `--motion-reveal`, 800 ms, exponential ease-out). Band labels sit below the print: version name in condensed heavy, time in data figures. When every result matches V0, the seams fade over 1.2 s. A band that differs gets a 2 px red inset frame and a red label. With trimming on, the kept rectangle has a 2 px frame in the selection colour and the rest of the print is veiled with 72% paper.
+- The panorama on a fibre-print sheet inside the easel's yellow frame, cut into one band per version that ran. Each band starts as paper white and develops when its version finishes (the veil fades over `--motion-reveal`, 800 ms, exponential ease-out). Band labels sit below the print: version name in condensed heavy, time in data figures; when a band is narrower than 3.75rem, every band puts the unit under its number. When every result matches V0, the seams fade over 1.2 s. A band that differs gets a 2 px red inset frame and a red label. With trimming on, the kept rectangle has a 2 px frame in the selection colour and the rest of the print is veiled with 72% paper.
 
 ### The ladder
 - One row per version with fixed furniture: name, what it changes, where it comes from; then time, speed-up, a bar on one scale, launches, waits, buffers created, and its mark (Identical with a check, Differs with a cross, Reference for V0). States are printed marks, never colour alone.

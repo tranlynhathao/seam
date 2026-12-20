@@ -229,8 +229,12 @@
     background-color var(--pano-fast) var(--pano-ease);
 }
 
-.pano .pano-scene:hover {
-  border-color: var(--pano-rule-strong);
+/* Hover only where there is a pointer that hovers: on a touch screen the state
+ * would stay on the last control tapped. */
+@media (hover: hover) {
+  .pano .pano-scene:hover {
+    border-color: var(--pano-rule-strong);
+  }
 }
 
 .pano .pano-scene input,
@@ -348,10 +352,16 @@
   transition: border-color var(--pano-fast) var(--pano-ease);
 }
 
-.pano .pano-drop:hover,
 .pano .pano-drop.is-over {
   border-color: var(--pano-select);
   border-style: solid;
+}
+
+@media (hover: hover) {
+  .pano .pano-drop:hover {
+    border-color: var(--pano-select);
+    border-style: solid;
+  }
 }
 
 .pano .pano-drop.has-file {
@@ -368,13 +378,18 @@
   font-weight: 650;
 }
 
+/* Two lines, so that a narrow box shows "No photo chosen" whole and a long file
+ * name is cut only after its second line. */
 .pano .pano-drop-name {
+  display: -webkit-box;
   max-width: 100%;
   overflow: hidden;
   color: var(--pano-muted);
   font-size: var(--pano-fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .pano .pano-file {
@@ -424,9 +439,11 @@
   font-weight: 650;
 }
 
-.pano .pano-chip:hover,
-.pano .pano-mode:hover {
-  background: var(--pano-sunk);
+@media (hover: hover) {
+  .pano .pano-chip:hover,
+  .pano .pano-mode:hover {
+    background: var(--pano-sunk);
+  }
 }
 
 .pano .pano-chip:has(input:checked),
@@ -440,8 +457,13 @@
   color: var(--pano-on-action);
 }
 
-/* The one primary action. */
+/* The one primary action. While the form runs past the bottom of the screen (a
+ * phone, a short laptop) the button stays pinned there, in reach on the first
+ * screen; the band of ground around it keeps the scenes from showing through. */
 .pano .pano-run {
+  position: sticky;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  z-index: 2;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -455,23 +477,33 @@
   font-stretch: var(--pano-display-stretch);
   font-weight: 750;
   letter-spacing: 0.01em;
+  box-shadow: 0 0 0 0.75rem var(--pano-ground);
   cursor: pointer;
   transition:
     transform var(--pano-fast) var(--pano-ease),
     opacity var(--pano-fast) var(--pano-ease);
 }
 
-.pano .pano-run:hover:not(:disabled) {
-  opacity: 0.9;
+@media (hover: hover) {
+  .pano .pano-run:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+}
+
+/* A control scrolled to, or reached with the keyboard, stops above the pinned
+ * button instead of under it. */
+.pano .pano-form :is(input, button:not(.pano-run)) {
+  scroll-margin-bottom: 6rem;
 }
 
 .pano .pano-run:active:not(:disabled) {
   transform: translateY(1px);
 }
 
+/* Opaque, not faded: pinned over the scenes, a see-through button would show them. */
 .pano .pano-run:disabled {
+  background: color-mix(in srgb, var(--pano-action) 60%, var(--pano-ground));
   cursor: progress;
-  opacity: 0.6;
 }
 
 .pano .pano-run:disabled:not([aria-busy="true"]) {
@@ -501,6 +533,9 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   min-width: 0;
+  /* The page scrolls here when a run starts on a one-column layout; the margin
+   * leaves room for a fixed navigation bar above (the portfolio has one). */
+  scroll-margin-top: 4.5rem;
 }
 
 .pano .pano-tablist {
@@ -511,6 +546,7 @@
 }
 
 .pano .pano-tab {
+  min-height: 2.75rem;
   margin-bottom: -1px;
   padding: 0.375rem 0 0.5rem;
   border: 0;
@@ -524,8 +560,10 @@
     border-color var(--pano-fast) var(--pano-ease);
 }
 
-.pano .pano-tab:hover {
-  color: var(--pano-text);
+@media (hover: hover) {
+  .pano .pano-tab:hover {
+    color: var(--pano-text);
+  }
 }
 
 .pano .pano-tab[aria-selected="true"] {
@@ -671,6 +709,7 @@
 }
 
 .pano .pano-band-label {
+  container-type: inline-size;
   display: grid;
   justify-items: center;
   min-width: 0;
@@ -683,6 +722,14 @@
 
 .pano .pano-band-label:first-child {
   border-left-color: transparent;
+}
+
+/* A narrow band puts the unit under the number, and every band does it alike,
+ * instead of one time breaking where its neighbours fit. */
+@container (max-width: 3.75rem) {
+  .pano .pano-band-time {
+    width: min-content;
+  }
 }
 
 .pano .pano-band-label b {
@@ -728,8 +775,10 @@
   transition: background-color var(--pano-fast) var(--pano-ease);
 }
 
-.pano .pano-download:hover {
-  background: var(--pano-select-fill);
+@media (hover: hover) {
+  .pano .pano-download:hover {
+    background: var(--pano-select-fill);
+  }
 }
 
 .pano .pano-export {
@@ -796,8 +845,10 @@
   cursor: inherit;
 }
 
-.pano .pano-format:hover {
-  background: var(--pano-sunk);
+@media (hover: hover) {
+  .pano .pano-format:hover {
+    background: var(--pano-sunk);
+  }
 }
 
 .pano .pano-format:has(input:checked) {
@@ -823,8 +874,10 @@
   transition: border-color var(--pano-fast) var(--pano-ease);
 }
 
-.pano .pano-swap:hover:not(:disabled) {
-  border-color: var(--pano-select);
+@media (hover: hover) {
+  .pano .pano-swap:hover:not(:disabled) {
+    border-color: var(--pano-select);
+  }
 }
 
 .pano .pano-swap:disabled {
@@ -1225,6 +1278,11 @@
     width: 2.25rem;
     padding-inline: 0.25rem;
   }
+
+  /* With the bars gone, the times end the row: no padding after them. */
+  .pano .pano-stages .pano-num {
+    padding-right: 0;
+  }
 }
 
 .pano .pano-matrix tbody th,
@@ -1275,7 +1333,7 @@
   padding: 0 0.3125rem;
   border: 1px solid var(--pano-rule-strong);
   color: var(--pano-secondary);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   vertical-align: 0.1em;
@@ -1298,8 +1356,16 @@
 
 .pano .pano-credits summary {
   width: fit-content;
+  padding-block: 0.25rem;
   color: var(--pano-secondary);
   cursor: pointer;
+}
+
+/* A finger needs 44 px. */
+@media (pointer: coarse) {
+  .pano .pano-credits summary {
+    padding-block: 0.6875rem;
+  }
 }
 
 .pano .pano-credits ul {

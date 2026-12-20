@@ -145,6 +145,7 @@ export async function mountPanoramaDemo(root, options = {}) {
     run: $(".pano-run"),
     runLabel: $(".pano-run-label"),
     status: $(".pano-status"),
+    work: $(".pano-work"),
     own: $(".pano-own"),
     files: [$(`#${id}-file-a`), $(`#${id}-file-b`)],
     fileNames: [$(`#${id}-name-a`), $(`#${id}-name-b`)],
@@ -292,10 +293,29 @@ export async function mountPanoramaDemo(root, options = {}) {
     ui.status.dataset.kind = kind;
   }
 
+  // On a phone the form is one long column and the Stitch button stays pinned at the
+  // bottom of the screen, so what a run shows can be off screen. These bring it in.
+  const scrollBehavior = () => (reducedMotion() ? "auto" : "smooth");
+
+  function revealStatus() {
+    const r = ui.status.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) ui.status.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
+  }
+
+  // The print (or the reason there is none) comes after the form on a one-column
+  // layout. Show it as it starts, unless the visitor has scrolled away from the form.
+  function revealWork() {
+    const work = ui.work.getBoundingClientRect();
+    const button = ui.run.getBoundingClientRect();
+    if (work.top > innerHeight * 0.6 && button.bottom > 0 && button.top < innerHeight) ui.work.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+  }
+
   function describeDevice() {
     if (state.gpu) {
       const info = state.gpu.info;
-      const raw = [info.vendor, info.architecture].filter(Boolean).join(" ") || info.description || "an unnamed adapter";
+      // Safari reports "apple" as both vendor and architecture: name it once.
+      const parts = [info.vendor, info.architecture].filter(Boolean);
+      const raw = parts.filter((p, k) => parts.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === k).join(" ") || info.description || "an unnamed adapter";
       const name = raw.charAt(0).toUpperCase() + raw.slice(1);
       ui.device.innerHTML = `<span class="pano-device-dot" data-kind="gpu" aria-hidden="true"></span><span><strong>WebGPU is on</strong> (${escapeHtml(name)}). Every version runs here.</span>`;
       ui.device.dataset.kind = "gpu";
@@ -345,7 +365,8 @@ export async function mountPanoramaDemo(root, options = {}) {
     const size = SIZES.find((s) => String(s.edge) === data.get(`${id}-size`)) ?? SIZES[1];
     if (scene === "own" && (!state.files[0] || !state.files[1])) {
       setStatus("Choose two photos first: the left one and the right one, overlapping by about a third.", "error");
-      (state.files[0] ? ui.files[1] : ui.files[0]).focus();
+      (state.files[0] ? ui.files[1] : ui.files[0]).focus({ preventScroll: true });
+      revealStatus();
       return;
     }
     setBusy(true);
@@ -412,6 +433,7 @@ export async function mountPanoramaDemo(root, options = {}) {
         describeDevice();
       }
       setStatus(`Couldn't stitch: ${e.message}.`, "error");
+      revealStatus();
     } finally {
       setBusy(false);
     }
@@ -671,6 +693,7 @@ export async function mountPanoramaDemo(root, options = {}) {
     const p = v0.panorama;
     if (!p) {
       ui.empty.hidden = false;
+      revealWork();
       return;
     }
     const canvas = ui.print;
@@ -694,6 +717,7 @@ export async function mountPanoramaDemo(root, options = {}) {
     state.caption = `${p.width} × ${p.height} px, ${v0.projection} projection. Each band is one version's own output, developed when it finished.`;
     ui.caption.textContent = state.caption;
     canvas.setAttribute("aria-label", `Panorama of the two photos, ${p.width} by ${p.height} pixels, made of ${versions.length} bands, one from each version.`);
+    revealWork();
   }
 
   // Copies band k of a panorama (RGBA or V0's RGB) into the print, then lets it develop.
