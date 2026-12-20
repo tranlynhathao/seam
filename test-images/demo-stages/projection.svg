@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" width="640" height="380" font-family="Helvetica, Arial, sans-serif" font-size="13">
+<rect width="640" height="380" fill="#ffffff"/>
+<!-- top view: camera at the bottom, looking up -->
+<line x1="60" y1="110" x2="580" y2="110" stroke="#2a6fdb" stroke-width="3"/>
+<path d="M 125.8 226.7 A 220 220 0 0 1 514.2 226.7" fill="none" stroke="#e8890c" stroke-width="3"/>
+<line x1="320" y1="330" x2="100.0" y2="110" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<circle cx="100.0" cy="110" r="4.5" fill="#2a6fdb"/>
+<circle cx="164.4" cy="174.4" r="4.5" fill="#e8890c"/>
+<line x1="320" y1="330" x2="193.0" y2="110" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<circle cx="193.0" cy="110" r="4.5" fill="#2a6fdb"/>
+<circle cx="210.0" cy="139.5" r="4.5" fill="#e8890c"/>
+<line x1="320" y1="330" x2="261.1" y2="110" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<circle cx="261.1" cy="110" r="4.5" fill="#2a6fdb"/>
+<circle cx="263.1" cy="117.5" r="4.5" fill="#e8890c"/>
+<line x1="320" y1="330" x2="320.0" y2="110" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<circle cx="320.0" cy="110" r="4.5" fill="#2a6fdb"/>
+<circle cx="320.0" cy="110.0" r="4.5" fill="#e8890c"/>
+<text x="320.0" y="98" text-anchor="middle" fill="#2a6fdb">0°</text>
+<line x1="320" y1="330" x2="378.9" y2="110" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<circle cx="378.9" cy="110" r="4.5" fill="#2a6fdb"/>
+<circle cx="376.9" cy="117.5" r="4.5" fill="#e8890c"/>
+<text x="378.9" y="98" text-anchor="middle" fill="#2a6fdb">15°</text>
+<line x1="320" y1="330" x2="447.0" y2="110" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<circle cx="447.0" cy="110" r="4.5" fill="#2a6fdb"/>
+<circle cx="430.0" cy="139.5" r="4.5" fill="#e8890c"/>
+<text x="447.0" y="98" text-anchor="middle" fill="#2a6fdb">30°</text>
+<line x1="320" y1="330" x2="540.0" y2="110" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="4 3"/>
+<circle cx="540.0" cy="110" r="4.5" fill="#2a6fdb"/>
+<circle cx="475.6" cy="174.4" r="4.5" fill="#e8890c"/>
+<text x="540.0" y="98" text-anchor="middle" fill="#2a6fdb">45°</text>
+<circle cx="320" cy="330" r="6" fill="#222"/>
+<text x="320" y="354" text-anchor="middle" fill="#222">camera center (rotates in place)</text>
+<line x1="328" y1="330" x2="328" y2="110" stroke="#222" stroke-width="1"/>
+<text x="334" y="260.0" fill="#222">f</text>
+<text x="60" y="70" fill="#2a6fdb">planar image: x = f·tan θ  (spacing grows toward the edges)</text>
+<text x="20" y="290" fill="#e8890c">cylinder: u = f·θ  (even spacing)</text>
+<text x="20" y="24" fill="#222" font-weight="bold">Same rays, two surfaces (top view, rays every 15°)</text>
+</svg>

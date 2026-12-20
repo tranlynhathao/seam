@@ -1,0 +1,25 @@
+# Panorama stitcher, CSC14120 Parallel Programming final project.
+# Git attributes.
+#
+# Authors: Bui Huy Giap
+# Sources and references:
+#   - None.
+
+# Normalize text files to LF in the repo.
+* text=auto eol=lf
+
+# Shell scripts must stay LF or they break on Linux/Colab.
+*.sh text eol=lf
+
+# Binary files: no line-ending conversion, no text diffs.
+*.jpg  binary
+*.jpeg binary
+*.png  binary
+*.bmp  binary
+*.pdf  binary
+
+# Notebooks: diff as text but don't count toward language stats.
+*.ipynb text linguist-documentation
+
+# Third-party code
+vendor/** linguist-vendored

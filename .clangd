@@ -1,0 +1,25 @@
+# Panorama stitcher, CSC14120 Parallel Programming final project.
+# clangd configuration.
+#
+# Authors: Bui Huy Giap
+# Sources and references:
+#   - None.
+
+# Mirrors build.sh. With no compile_commands.json, clangd runs each file from
+# that file's own directory, so these paths are relative to src/ (and tools/).
+CompileFlags:
+  Compiler: clang++
+  Add:
+    - -xc++
+    - -std=c++20
+    - -O3
+    - -mpopcnt
+    - -Wall
+    - -Wextra
+    - -pedantic
+    - -Wvla
+    - -Wdouble-promotion
+    - -I.
+    - -I../src
+    - -I../generated
+    - -isystem../vendor

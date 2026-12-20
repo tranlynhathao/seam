@@ -1,0 +1,37 @@
+# Panorama stitcher, CSC14120 Parallel Programming final project.
+# Git ignore rules.
+#
+# Authors: Bui Huy Giap, Tran Ly Nhat Hao
+# Sources and references:
+#   - None.
+
+# Build output
+build/
+
+# Generated sources (created by build.sh)
+generated/
+
+# Web version: the WebAssembly module (web/build.sh) and the test dependencies (npm install)
+web/dist/
+web/node_modules/
+
+# Stitched panoramas and other run outputs written outside build/
+*.out.png
+*.out.jpg
+
+# Profiler reports (Nsight Systems / Nsight Compute)
+*.nsys-rep
+*.ncu-rep
+*.qdrep
+*.sqlite
+
+# Jupyter
+.ipynb_checkpoints/
+
+# clangd / editors / OS
+.cache/
+compile_commands.json
+.vscode/
+.idea/
+*.swp
+.DS_Store
