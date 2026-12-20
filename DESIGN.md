@@ -181,7 +181,7 @@ Square corners throughout (radius 0), like easel blades. Rules one CSS pixel, ha
 
 ### Buttons
 - **Shape:** square (0).
-- **Primary (Stitch):** silver black on print white by day, print white on warm black by night; 3.25rem tall, Archivo 750 at width 72%. Hover: 90% opacity; active: down 1 px; busy (with `aria-busy`) and disabled: an opaque fill of 60% action colour in the ground, never see-through. It sticks to the bottom of the screen, above the safe area and inside a 0.75rem band of ground colour, while the form above it scrolls, so a phone can stitch from the first screen.
+- **Primary (Stitch):** silver black on print white by day, print white on warm black by night; 3.25rem tall, Archivo 750 at width 72%. Hover: an opaque fill of 90% action colour in the ground; active: down 1 px; busy (with `aria-busy`) and disabled: the same fill at 60%. Never see-through, never faded with opacity. It sticks to the bottom of the screen, above the safe area and inside a 0.75rem band of ground colour, while the form above it scrolls, so a phone can stitch from the first screen.
 - **Secondary (Download, Swap left and right):** a 1 px outline on fibre print, 2.75rem tall, Lucide icon at 1.125em. Download's outline is silver black; Swap's is the quieter strong rule, turning to the selection colour on hover.
 
 ### Segmented controls (size, versions, file format)

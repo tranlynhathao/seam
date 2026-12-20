@@ -506,12 +506,14 @@
   cursor: pointer;
   transition:
     transform var(--pano-fast) var(--pano-ease),
-    opacity var(--pano-fast) var(--pano-ease);
+    background-color var(--pano-fast) var(--pano-ease);
 }
 
+/* Lighter by mixing, not by opacity: pinned over the form, a see-through button
+ * would show the controls under it. */
 @media (hover: hover) {
   .pano .pano-run:hover:not(:disabled) {
-    opacity: 0.9;
+    background: color-mix(in srgb, var(--pano-action) 90%, var(--pano-ground));
   }
 }
 
