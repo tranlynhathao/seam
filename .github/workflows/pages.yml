@@ -1,0 +1,83 @@
+# Panorama stitcher, web version.
+# Builds the demo and publishes it with GitHub Pages; checks that the
+# WebAssembly V0 writes the same panoramas as the native V0.
+#
+# Authors: Tran Ly Nhat Hao
+# Sources and references:
+#   - GitHub Pages with a custom workflow, https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages
+#   - emsdk, https://emscripten.org/docs/getting_started/downloads.html
+
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  EMSDK_VERSION: 6.0.6
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Build the WebAssembly module
+        run: |
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          CXX=g++ web/build.sh
+      - name: Assemble the site
+        run: web/site.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stitch-wasm
+          path: web/dist/stitch.wasm
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  check:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8
+        with:
+          name: stitch-wasm
+          path: web/dist
+      - name: Native V0 and its reference panoramas
+        run: CXX=g++ web/test/build_native.sh && web/test/references.sh build/ref
+      - name: WebAssembly V0 against the references
+        working-directory: web
+        run: npm run test:v0
+
+  # The check reports a difference but doesn't hold the site back: the page
+  # compares the GPU version with the WebAssembly V0, not with the native one.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
