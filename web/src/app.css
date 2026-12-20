@@ -75,6 +75,31 @@
   box-sizing: border-box;
 }
 
+/* A host page's element rules stop at the demo. The portfolio's, for one, colour every
+ * span and div, give labels and tables a bottom margin, size and weigh table cells and
+ * set icons on the middle line. Here those elements start again from what they inherit
+ * and from the browser's defaults; the demo's own rules, all more specific than these,
+ * do the rest. */
+.pano :where(p, h1, h2, h3, h4, h5, h6, div, span, em, strong, b, small, li, label, legend, summary, figcaption, caption, td, th) {
+  color: inherit;
+}
+
+.pano :where(td, th) {
+  font-size: inherit;
+}
+
+.pano :where(td) {
+  font-weight: inherit;
+}
+
+.pano :where(label, table) {
+  margin: 0;
+}
+
+.pano :where(img, svg) {
+  vertical-align: baseline;
+}
+
 .pano ::selection {
   background: var(--pano-selection);
   color: var(--pano-text);
@@ -1373,8 +1398,10 @@
   padding-left: 1.25rem;
 }
 
+/* Its size too: a host's paragraph size (the portfolio sets one) would win over inheriting. */
 .pano .pano-credits p {
   margin: 0;
+  font-size: inherit;
 }
 
 /* ---- Motion ---------------------------------------------------------------------------- */
