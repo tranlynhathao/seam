@@ -1,0 +1,1322 @@
+/* Panorama stitcher, web version.
+ * Styles of the demo (src/app.js).
+ *
+ * Authors: Tran Ly Nhat Hao
+ * Sources and references:
+ *   - Colours, type sizes and motion are tokens: the standalone page's own (--seam-*,
+ *     web/index.html), else the portfolio site's (its _sass/_themes.scss), else the light
+ *     values given as fallbacks here.
+ *
+ * slop-ok: generic copy: .is-seamless is the print's state once its seams (the
+ * hairlines between bands) fade; it is a class name, not copy.
+ */
+
+.pano {
+  position: relative;
+  --pano-text: var(--seam-ink, var(--global-text-color, #1f2933));
+  --pano-heading: var(--seam-ink, var(--global-heading-color, #111827));
+  --pano-secondary: var(--seam-ink-2, var(--global-text-secondary, #4f5b6a));
+  --pano-muted: var(--seam-muted, var(--global-text-muted, #5b6776));
+  --pano-ground: var(--seam-ground, var(--global-bg-color, #ffffff));
+  --pano-paper: var(--seam-paper, var(--global-bg-color, #ffffff));
+  --pano-sunk: var(--seam-sunk, var(--global-surface-subtle, #f1f5f9));
+  --pano-easel: var(--seam-easel, var(--global-surface-subtle, #f1f5f9));
+  --pano-rule: var(--seam-rule, var(--global-border-subtle, rgba(15, 23, 42, 0.18)));
+  --pano-rule-strong: var(--seam-rule-strong, var(--global-border-default, rgba(15, 23, 42, 0.26)));
+  --pano-action: var(--seam-action, var(--global-theme-color, #0969da));
+  --pano-on-action: var(--seam-on-action, var(--global-on-accent-color, #ffffff));
+  --pano-select: var(--seam-select, var(--global-theme-color, #0969da));
+  --pano-select-fill: var(--seam-select-fill, var(--global-surface-subtle, #f1f5f9));
+  --pano-same: var(--seam-same, var(--global-tip-block-title, #157d54));
+  --pano-differs: var(--seam-mark, var(--global-danger-block-title, #cc0000));
+  --pano-differs-bg: var(--seam-mark-bg, var(--global-danger-block-bg, #ffe0e0));
+  --pano-focus: var(--seam-focus, var(--global-focus-ring-color, #0b5fc2));
+  --pano-selection: var(--seam-selection, var(--global-focus-ring-shadow, rgba(11, 95, 194, 0.25)));
+  --pano-bar: var(--seam-bar, var(--global-text-color, #1f2933));
+  /* Marks drawn over photographs: the same in light and dark. */
+  --pano-inlier: var(--seam-inlier, #f5c518);
+  --pano-outlier: var(--seam-outlier, #ff6b5e);
+  --pano-dot: var(--seam-dot, #ffffff);
+  --pano-seam: var(--seam-seam, rgba(255, 255, 255, 0.85));
+  /* Shadows: the print on the easel and photo thumbnails, the only depth. */
+  --pano-shadow-print: var(--seam-shadow-print, 0 1px 1px rgb(0 0 0 / 0.08), 0 8px 20px -10px rgb(0 0 0 / 0.35));
+  --pano-shadow-photo: var(--seam-shadow-photo, 0 1px 2px rgb(0 0 0 / 0.18));
+
+  --pano-font: var(--seam-font, inherit);
+  --pano-font-display: var(--seam-font-display, inherit);
+  --pano-display-stretch: var(--seam-display-stretch, 100%);
+  --pano-fs-xs: var(--fs-xs, 0.8125rem);
+  --pano-fs-sm: var(--fs-sm, 0.875rem);
+  --pano-fs-h: var(--seam-fs-h, var(--fs-h4, 1.375rem));
+  --pano-ease: var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  --pano-fast: var(--motion-fast, 150ms);
+  --pano-develop: var(--motion-reveal, 800ms);
+  --pano-hair: 1px;
+
+  container: pano / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(2.5rem, 6vw, 4rem);
+  margin-block: 1.5rem 2.5rem;
+  color: var(--pano-text);
+  font-family: var(--pano-font);
+  font-variant-numeric: lining-nums;
+}
+
+@media (min-resolution: 2dppx) {
+  .pano {
+    --pano-hair: 0.5px;
+  }
+}
+
+.pano *,
+.pano *::before,
+.pano *::after {
+  box-sizing: border-box;
+}
+
+.pano ::selection {
+  background: var(--pano-selection);
+  color: var(--pano-text);
+}
+
+.pano input,
+.pano button {
+  font: inherit;
+  caret-color: var(--pano-action);
+}
+
+.pano a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.pano :focus-visible {
+  outline: 2px solid var(--pano-focus);
+  outline-offset: 2px;
+}
+
+.pano .pano-icon {
+  width: 1.125em;
+  height: 1.125em;
+  flex: none;
+}
+
+.pano .pano-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pano [hidden] {
+  display: none !important;
+}
+
+/* Tabular figures wherever numbers sit in columns; the slashed zero only in
+ * measured values, never in a version's name. */
+.pano .pano-num,
+.pano .pano-chip b,
+.pano .pano-band-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.pano tbody .pano-num,
+.pano tfoot .pano-num,
+.pano .pano-band-time {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/* ---- The desk: controls beside the easel ------------------------------------------------- */
+
+.pano .pano-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+}
+
+@container pano (min-width: 58rem) {
+  .pano .pano-desk {
+    grid-template-columns: minmax(17rem, 20.5rem) minmax(0, 1fr);
+    gap: clamp(1.75rem, 3vw, 2.75rem);
+    align-items: start;
+  }
+}
+
+.pano .pano-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.375rem;
+}
+
+.pano .pano-device {
+  display: flex;
+  gap: 0.625rem;
+  align-items: baseline;
+  margin: 0;
+  color: var(--pano-secondary);
+  font-size: var(--pano-fs-sm);
+  line-height: 1.45;
+}
+
+.pano .pano-device strong {
+  color: var(--pano-text);
+  font-weight: 650;
+}
+
+.pano .pano-device-dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--pano-muted);
+  transform: translateY(-0.05rem);
+}
+
+.pano .pano-device-dot[data-kind="gpu"] {
+  background: var(--pano-action);
+  box-shadow: 0 0 0 3px var(--pano-select-fill);
+}
+
+.pano .pano-field {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pano .pano-legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  color: var(--pano-secondary);
+  font-size: var(--pano-fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Scenes: each a pair of frames and its name. */
+.pano .pano-scenes {
+  display: grid;
+  gap: 0.375rem;
+}
+
+@container pano (min-width: 36rem) and (max-width: 57.99rem) {
+  .pano .pano-scenes {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.pano .pano-scene {
+  position: relative;
+  display: grid;
+  grid-template-columns: 5.75rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0.625rem 0.5rem 0.5rem;
+  border: var(--pano-hair) solid var(--pano-rule);
+  background: var(--pano-paper);
+  cursor: pointer;
+  transition:
+    border-color var(--pano-fast) var(--pano-ease),
+    background-color var(--pano-fast) var(--pano-ease);
+}
+
+.pano .pano-scene:hover {
+  border-color: var(--pano-rule-strong);
+}
+
+.pano .pano-scene input,
+.pano .pano-chip input,
+.pano .pano-mode input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.pano .pano-scene:has(input:checked) {
+  border-color: var(--pano-select);
+  background: var(--pano-select-fill);
+  box-shadow: inset 0 0 0 1px var(--pano-select);
+}
+
+.pano .pano-scene:has(input:focus-visible),
+.pano .pano-chip:has(input:focus-visible),
+.pano .pano-mode:has(input:focus-visible),
+.pano .pano-format:has(input:focus-visible),
+.pano .pano-drop:has(input:focus-visible) {
+  outline: 2px solid var(--pano-focus);
+  outline-offset: 2px;
+}
+
+.pano .pano-scene:has(input:disabled),
+.pano .pano-chip:has(input:disabled),
+.pano .pano-mode:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.pano .pano-thumbs {
+  position: relative;
+  display: block;
+  height: 2.5rem;
+}
+
+.pano .pano-thumbs img {
+  position: absolute;
+  top: 0;
+  width: 3.5rem;
+  height: 2.5rem;
+  object-fit: cover;
+  background: var(--pano-sunk);
+  box-shadow: var(--pano-shadow-photo);
+}
+
+.pano .pano-thumbs img:first-child {
+  left: 0;
+}
+
+.pano .pano-thumbs img:last-child {
+  left: 2.25rem;
+  outline: 1px solid var(--pano-paper);
+}
+
+.pano .pano-own-art {
+  display: grid;
+  place-items: center;
+  height: 2.5rem;
+  border: 1px dashed var(--pano-rule-strong);
+  color: var(--pano-secondary);
+}
+
+.pano .pano-scene-text {
+  display: grid;
+  min-width: 0;
+}
+
+.pano .pano-scene-name {
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.pano .pano-scene-note {
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-xs);
+  line-height: 1.35;
+}
+
+.pano .pano-own {
+  display: grid;
+  gap: 0.625rem;
+  margin-top: 0.375rem;
+}
+
+.pano .pano-help {
+  margin: 0;
+  color: var(--pano-secondary);
+  font-size: var(--pano-fs-sm);
+  line-height: 1.5;
+}
+
+.pano .pano-drops {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.pano .pano-drop {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px dashed var(--pano-rule-strong);
+  background: var(--pano-paper);
+  cursor: pointer;
+  transition: border-color var(--pano-fast) var(--pano-ease);
+}
+
+.pano .pano-drop:hover,
+.pano .pano-drop.is-over {
+  border-color: var(--pano-select);
+  border-style: solid;
+}
+
+.pano .pano-drop.has-file {
+  border-style: solid;
+  border-color: var(--pano-select);
+  background: var(--pano-select-fill);
+}
+
+.pano .pano-drop .pano-icon {
+  color: var(--pano-secondary);
+}
+
+.pano .pano-drop-title {
+  font-weight: 650;
+}
+
+.pano .pano-drop-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pano .pano-file {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Size and versions: segmented rows. */
+.pano .pano-chips,
+.pano .pano-modes {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  border: 1px solid var(--pano-rule-strong);
+}
+
+.pano .pano-chip,
+.pano .pano-mode {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.5rem;
+  color: var(--pano-secondary);
+  font-size: var(--pano-fs-sm);
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color var(--pano-fast) var(--pano-ease),
+    color var(--pano-fast) var(--pano-ease);
+}
+
+.pano .pano-chip + .pano-chip,
+.pano .pano-mode + .pano-mode {
+  border-left: 1px solid var(--pano-rule-strong);
+}
+
+.pano .pano-chip b,
+.pano .pano-mode b {
+  display: block;
+  color: var(--pano-text);
+  font-weight: 650;
+}
+
+.pano .pano-chip:hover,
+.pano .pano-mode:hover {
+  background: var(--pano-sunk);
+}
+
+.pano .pano-chip:has(input:checked),
+.pano .pano-mode:has(input:checked) {
+  background: var(--pano-action);
+  color: var(--pano-on-action);
+}
+
+.pano .pano-chip:has(input:checked) b,
+.pano .pano-mode:has(input:checked) b {
+  color: var(--pano-on-action);
+}
+
+/* The one primary action. */
+.pano .pano-run {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 3.25rem;
+  padding: 0 1.25rem;
+  border: 0;
+  background: var(--pano-action);
+  color: var(--pano-on-action);
+  font-family: var(--pano-font-display);
+  font-size: 1.125rem;
+  font-stretch: var(--pano-display-stretch);
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    transform var(--pano-fast) var(--pano-ease),
+    opacity var(--pano-fast) var(--pano-ease);
+}
+
+.pano .pano-run:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.pano .pano-run:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.pano .pano-run:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.pano .pano-run:disabled:not([aria-busy="true"]) {
+  cursor: not-allowed;
+}
+
+.pano .pano-status {
+  min-height: 3em;
+  margin: 0;
+  color: var(--pano-secondary);
+  font-size: var(--pano-fs-sm);
+  line-height: 1.5;
+}
+
+.pano .pano-status[data-kind="success"] {
+  color: var(--pano-text);
+}
+
+.pano .pano-status[data-kind="error"] {
+  color: var(--pano-differs);
+}
+
+/* ---- The easel ----------------------------------------------------------------------- */
+
+.pano .pano-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.pano .pano-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+  border-bottom: 1px solid var(--pano-rule);
+}
+
+.pano .pano-tab {
+  margin-bottom: -1px;
+  padding: 0.375rem 0 0.5rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--pano-secondary);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color var(--pano-fast) var(--pano-ease),
+    border-color var(--pano-fast) var(--pano-ease);
+}
+
+.pano .pano-tab:hover {
+  color: var(--pano-text);
+}
+
+.pano .pano-tab[aria-selected="true"] {
+  border-bottom-color: var(--pano-text);
+  color: var(--pano-text);
+}
+
+.pano .pano-figure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin: 0;
+}
+
+/* The easel's base, then the paper inside its blades. */
+.pano .pano-easel {
+  padding: clamp(0.625rem, 2.2cqi, 1.5rem);
+  background: var(--pano-easel);
+}
+
+.pano .pano-paper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+  align-content: center;
+  min-height: 12rem;
+  padding: clamp(0.5rem, 1.6cqi, 1.125rem);
+  background: var(--pano-paper);
+  box-shadow: var(--pano-shadow-print);
+}
+
+.pano .pano-preview {
+  display: grid;
+  justify-items: center;
+  gap: 1.25rem;
+  padding: clamp(1rem, 4cqi, 2.5rem) 0;
+}
+
+.pano .pano-preview-pair {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.pano .pano-preview-pair img {
+  width: min(42%, 320px);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--pano-sunk);
+  box-shadow: var(--pano-shadow-photo);
+}
+
+.pano .pano-preview-pair img + img {
+  margin-left: -10%;
+  transform: translateY(0.75rem);
+  outline: 3px solid var(--pano-paper);
+}
+
+.pano .pano-preview-caption {
+  max-width: 44ch;
+  color: var(--pano-secondary);
+  font-size: var(--pano-fs-sm);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.pano .pano-empty {
+  margin: 0;
+  padding: 2rem 1rem;
+  color: var(--pano-differs);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.pano .pano-print-wrap {
+  position: relative;
+  overflow: hidden;
+  line-height: 0;
+}
+
+/* The trimmed rectangle: the rest of the print fades behind it. */
+.pano .pano-trim-box {
+  position: absolute;
+  outline: 2px solid var(--pano-select);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--pano-paper) 72%, transparent);
+  pointer-events: none;
+}
+
+.pano .pano-print,
+.pano .pano-matches {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Each band starts as blank paper and develops when its version finishes. The
+ * hairline on its left is the seam, which fades once every band matches V0. */
+.pano .pano-bands {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pano .pano-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--pano-seam);
+  transition: border-color 1200ms var(--pano-ease);
+}
+
+.pano .pano-band:first-child {
+  border-left-color: transparent;
+}
+
+.pano .pano-band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--pano-paper);
+  transition: opacity var(--pano-develop) var(--pano-ease);
+}
+
+.pano .pano-band.is-developed::before {
+  opacity: 0;
+}
+
+.pano .pano-band.is-different {
+  box-shadow: inset 0 0 0 2px var(--pano-differs);
+}
+
+.pano .is-seamless .pano-band {
+  border-left-color: transparent;
+}
+
+.pano .pano-band-labels {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.2;
+}
+
+.pano .pano-band-label {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  padding: 0.25rem 0.125rem 0;
+  border-left: 1px solid var(--pano-rule);
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-xs);
+  text-align: center;
+}
+
+.pano .pano-band-label:first-child {
+  border-left-color: transparent;
+}
+
+.pano .pano-band-label b {
+  color: var(--pano-text);
+  font-family: var(--pano-font-display);
+  font-stretch: var(--pano-display-stretch);
+  font-weight: 750;
+}
+
+.pano .pano-band-label.is-different,
+.pano .pano-band-label.is-different b {
+  color: var(--pano-differs);
+}
+
+.pano .pano-figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--pano-secondary);
+  font-size: var(--pano-fs-sm);
+  line-height: 1.5;
+}
+
+.pano .pano-caption,
+.pano .pano-match-caption {
+  flex: 1 1 16rem;
+  max-width: 75ch;
+}
+
+.pano .pano-download {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--pano-text);
+  background: var(--pano-paper);
+  color: var(--pano-text);
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color var(--pano-fast) var(--pano-ease);
+}
+
+.pano .pano-download:hover {
+  background: var(--pano-select-fill);
+}
+
+.pano .pano-export {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.pano .pano-trim {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--pano-text);
+  cursor: pointer;
+}
+
+.pano .pano-trim input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--pano-action);
+  cursor: inherit;
+}
+
+/* File format: a small segmented row, like the size and version rows. */
+.pano .pano-formats {
+  display: inline-grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--pano-rule-strong);
+}
+
+.pano .pano-format {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 3.25rem;
+  min-height: 2.75rem;
+  padding: 0 0.625rem;
+  color: var(--pano-text);
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background-color var(--pano-fast) var(--pano-ease),
+    color var(--pano-fast) var(--pano-ease);
+}
+
+.pano .pano-format + .pano-format {
+  border-left: 1px solid var(--pano-rule-strong);
+}
+
+.pano .pano-format input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.pano .pano-format:hover {
+  background: var(--pano-sunk);
+}
+
+.pano .pano-format:has(input:checked) {
+  background: var(--pano-action);
+  color: var(--pano-on-action);
+}
+
+/* Swap the two photos: a quiet secondary action under the drop boxes. */
+.pano .pano-swap {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-self: start;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--pano-rule-strong);
+  background: var(--pano-paper);
+  color: var(--pano-text);
+  font: inherit;
+  font-size: var(--pano-fs-sm);
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color var(--pano-fast) var(--pano-ease);
+}
+
+.pano .pano-swap:hover:not(:disabled) {
+  border-color: var(--pano-select);
+}
+
+.pano .pano-swap:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* ---- Sections below the desk ------------------------------------------------------------- */
+
+.pano .pano-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.pano .pano-h {
+  margin: 0;
+  color: var(--pano-heading);
+  font-family: var(--pano-font-display);
+  font-size: var(--pano-fs-h);
+  font-stretch: var(--pano-display-stretch);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+
+.pano .pano-lede {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--pano-secondary);
+  line-height: 1.55;
+}
+
+.pano .pano-muted {
+  max-width: 75ch;
+  margin: 0;
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-sm);
+  line-height: 1.5;
+}
+
+/* Positioned, so that the visually hidden labels inside a wide table scroll
+ * with it instead of widening the page. */
+.pano .pano-scroll {
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pano-rule-strong) transparent;
+}
+
+.pano table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--pano-fs-sm);
+  line-height: 1.4;
+}
+
+.pano th,
+.pano td {
+  padding: 0.625rem 0.75rem;
+  border-bottom: var(--pano-hair) solid var(--pano-rule-strong);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.pano th:first-child,
+.pano td:first-child {
+  padding-left: 0;
+}
+
+.pano th:last-child,
+.pano td:last-child {
+  padding-right: 0;
+}
+
+.pano thead th {
+  padding-top: 0;
+  border-bottom: 1px solid var(--pano-text);
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+
+.pano .pano-num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pano thead .pano-num {
+  white-space: normal;
+}
+
+.pano tbody th {
+  font-weight: 400;
+}
+
+.pano tbody .pano-stage {
+  display: block;
+  color: var(--pano-text);
+  font-weight: 600;
+}
+
+.pano .pano-detail {
+  display: block;
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-xs);
+}
+
+/* The ladder. */
+.pano .pano-ladder th,
+.pano .pano-ladder td {
+  padding-inline: 0.5rem;
+}
+
+.pano .pano-ladder th:first-child {
+  padding-left: 0;
+}
+
+.pano .pano-ladder td:last-child {
+  padding-right: 0;
+}
+
+.pano .pano-ladder thead .pano-nowrap {
+  white-space: nowrap;
+}
+
+.pano .pano-ladder tbody th {
+  width: 32%;
+  min-width: 15rem;
+}
+
+.pano .pano-vhead {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  column-gap: 0.75rem;
+}
+
+.pano .pano-vname {
+  grid-row: span 2;
+  color: var(--pano-heading);
+  font-family: var(--pano-font-display);
+  font-size: 1.5rem;
+  font-stretch: var(--pano-display-stretch);
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.pano .pano-vchange {
+  color: var(--pano-text);
+}
+
+.pano .pano-vorigin {
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-xs);
+}
+
+.pano .pano-time {
+  color: var(--pano-text);
+  font-weight: 650;
+}
+
+.pano .pano-speed {
+  color: var(--pano-secondary);
+}
+
+.pano .pano-barcell {
+  width: 22%;
+  min-width: 6rem;
+}
+
+/* Medium widths: the times and speed-ups say what the bars show. */
+@container pano (max-width: 64rem) {
+  .pano .pano-ladder .pano-barcell {
+    display: none;
+  }
+}
+
+.pano .pano-bar,
+.pano .pano-bar-slot {
+  display: block;
+  height: 0.875rem;
+}
+
+.pano .pano-bar {
+  width: var(--w);
+  background: var(--pano-bar);
+  transform-origin: left center;
+  animation: pano-expose var(--pano-develop) var(--pano-ease) both;
+}
+
+.pano .pano-bar-slot {
+  height: 0;
+  margin: 0.4375rem 0;
+  border-top: 1px dashed var(--pano-rule-strong);
+}
+
+@keyframes pano-expose {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.pano .pano-ladder tr[data-state="running"] .pano-bar-slot,
+.pano .pano-ladder tr[data-state="warming"] .pano-bar-slot {
+  border-top-style: solid;
+  border-top-color: var(--pano-text);
+}
+
+.pano .pano-ladder tr[data-state="pending"] .pano-time,
+.pano .pano-ladder tr[data-state="skipped"] .pano-time,
+.pano .pano-ladder tr[data-state="unavailable"] .pano-time,
+.pano .pano-ladder tr[data-state="idle"] .pano-time {
+  color: var(--pano-muted);
+  font-weight: 400;
+}
+
+.pano .pano-ladder tr[data-state="skipped"] .pano-vhead > *,
+.pano .pano-ladder tr[data-state="unavailable"] .pano-vhead > * {
+  color: var(--pano-muted);
+}
+
+.pano .pano-ladder tr[data-state="failed"] .pano-time {
+  color: var(--pano-differs);
+  text-decoration: line-through;
+}
+
+.pano .pano-na {
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-xs);
+  letter-spacing: 0.04em;
+}
+
+.pano .pano-mark {
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: center;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pano .pano-mark[data-kind="same"] {
+  color: var(--pano-same);
+}
+
+.pano .pano-mark[data-kind="differs"] {
+  color: var(--pano-differs);
+}
+
+.pano .pano-mark[data-kind="reference"] {
+  color: var(--pano-muted);
+  font-weight: 400;
+}
+
+/* Narrow: each version becomes a block of its own. */
+@container pano (max-width: 54rem) {
+  .pano .pano-ladder thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .pano .pano-ladder,
+  .pano .pano-ladder tbody {
+    display: block;
+  }
+
+  .pano .pano-ladder tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name name name"
+      "bar time speed"
+      "launches waits buffers"
+      "check check check";
+    column-gap: 0.75rem;
+    padding: 0.875rem 0;
+    border-bottom: var(--pano-hair) solid var(--pano-rule-strong);
+  }
+
+  .pano .pano-ladder th,
+  .pano .pano-ladder td {
+    padding: 0;
+    border: 0;
+  }
+
+  .pano .pano-ladder tbody th {
+    grid-area: name;
+    min-width: 0;
+    margin-bottom: 0.5rem;
+  }
+
+  .pano .pano-ladder .pano-time {
+    grid-area: time;
+  }
+
+  .pano .pano-ladder .pano-speed {
+    grid-area: speed;
+  }
+
+  .pano .pano-ladder .pano-barcell {
+    display: block;
+    grid-area: bar;
+    width: auto;
+    min-width: 0;
+    align-self: center;
+  }
+
+  .pano .pano-ladder td[data-label] {
+    margin-top: 0.375rem;
+    color: var(--pano-secondary);
+    text-align: left;
+  }
+
+  .pano .pano-ladder td[data-label]:empty,
+  .pano .pano-ladder td[data-label]:has(.pano-na) {
+    display: none;
+  }
+
+  .pano .pano-ladder td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--pano-muted);
+    font-size: var(--pano-fs-xs);
+  }
+
+  .pano .pano-ladder td[data-label="Launches"] {
+    grid-area: launches;
+  }
+
+  .pano .pano-ladder td[data-label="Waits"] {
+    grid-area: waits;
+  }
+
+  .pano .pano-ladder td[data-label="Buffers"] {
+    grid-area: buffers;
+  }
+
+  .pano .pano-ladder .pano-checkcell {
+    grid-area: check;
+    margin-top: 0.375rem;
+  }
+
+  .pano .pano-ladder .pano-checkcell:empty {
+    display: none;
+  }
+
+  .pano .pano-ladder tbody th {
+    width: auto;
+  }
+}
+
+/* The check matrix. */
+.pano .pano-matrix {
+  min-width: 34rem;
+}
+
+.pano .pano-matrix .pano-c {
+  width: 4rem;
+  padding-inline: 0.5rem;
+  text-align: center;
+}
+
+.pano .pano-matrix td.pano-c[data-kind="same"] {
+  color: var(--pano-same);
+}
+
+.pano .pano-matrix td.pano-c[data-kind="differs"] {
+  background: var(--pano-differs-bg);
+  color: var(--pano-differs);
+}
+
+.pano .pano-matrix .pano-count {
+  color: var(--pano-secondary);
+}
+
+/* Phones: every version's mark stays on screen; the counts and the bars go. */
+@container pano (max-width: 36rem) {
+  .pano .pano-scroll .pano-matrix,
+  .pano .pano-scroll .pano-stages {
+    min-width: 0;
+  }
+
+  .pano .pano-matrix .pano-count,
+  .pano .pano-matrix thead th:nth-child(2),
+  .pano .pano-stages .pano-bars,
+  .pano .pano-stages th:last-child:not([scope="row"]),
+  .pano .pano-stages tr > td:last-child:empty {
+    display: none;
+  }
+
+  .pano .pano-matrix .pano-c {
+    width: 2.25rem;
+    padding-inline: 0.25rem;
+  }
+}
+
+.pano .pano-matrix tbody th,
+.pano .pano-matrix thead th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--pano-ground);
+}
+
+/* Stage times, V0 and V5. */
+.pano .pano-stages {
+  min-width: 34rem;
+}
+
+.pano .pano-bars {
+  width: 38%;
+  min-width: 8rem;
+}
+
+.pano .pano-sbar {
+  display: block;
+  width: var(--w);
+  height: 0.4375rem;
+}
+
+.pano .pano-sbar + .pano-sbar {
+  margin-top: 0.1875rem;
+}
+
+.pano .pano-sbar--cpu,
+.pano .pano-key--cpu {
+  background: var(--pano-rule-strong);
+}
+
+.pano .pano-sbar--gpu,
+.pano .pano-key--gpu {
+  background: var(--pano-bar);
+}
+
+.pano .pano-key {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.375rem;
+}
+
+.pano .pano-tag {
+  padding: 0 0.3125rem;
+  border: 1px solid var(--pano-rule-strong);
+  color: var(--pano-secondary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  vertical-align: 0.1em;
+}
+
+.pano tfoot th,
+.pano tfoot td {
+  border-top: 1px solid var(--pano-text);
+  border-bottom: 0;
+  color: var(--pano-text);
+  font-weight: 650;
+}
+
+/* ---- Credits ------------------------------------------------------------------------- */
+
+.pano .pano-credits {
+  color: var(--pano-muted);
+  font-size: var(--pano-fs-sm);
+}
+
+.pano .pano-credits summary {
+  width: fit-content;
+  color: var(--pano-secondary);
+  cursor: pointer;
+}
+
+.pano .pano-credits ul {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
+.pano .pano-credits p {
+  margin: 0;
+}
+
+/* ---- Motion ---------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .pano *,
+  .pano *::before {
+    transition-duration: 0s !important;
+    animation: none !important;
+  }
+}

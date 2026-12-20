@@ -1,0 +1,14 @@
+{
+  "name": "panorama-stitching-web",
+  "private": true,
+  "type": "module",
+  "description": "The panorama stitcher in the browser: WebGPU compute shaders and a WebAssembly build of V0.",
+  "scripts": {
+    "build": "./build.sh",
+    "test:v0": "node test/v0.mjs ../build/ref",
+    "test:gpu": "node test/gpu.mjs"
+  },
+  "devDependencies": {
+    "webgpu": "0.6.2"
+  }
+}

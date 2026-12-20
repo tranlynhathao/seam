@@ -1,0 +1,241 @@
+<!doctype html>
+<!--
+  Panorama stitcher, web version.
+  The demo page when served from this repository, with its own look: the
+  identity tokens (--seam-*) below. Inside the portfolio the same component takes
+  the portfolio's tokens instead.
+
+  Authors: Tran Ly Nhat Hao
+  Sources and references:
+    - Archivo (SIL Open Font License 1.1): fonts/README.md.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Seam: panoramas stitched on your GPU, six ways</title>
+    <meta
+      name="description"
+      content="Stitch two photos into a panorama in your browser with six versions of one pipeline, from one CPU core to WebGPU compute shaders, each checked byte for byte against the first."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect width='12' height='12' fill='%23f2c318'/%3E%3Cpath d='M2 2h8v8H2z' fill='%2317140f'/%3E%3Cpath d='M4.6 2v8M7.4 2v8' stroke='%23f2c318' stroke-width='.4'/%3E%3C/svg%3E" />
+    <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="src/app.css" />
+    <style>
+      @font-face {
+        font-family: "Archivo";
+        src: url("fonts/archivo.woff2") format("woff2");
+        font-weight: 400 800;
+        font-stretch: 62% 100%;
+        font-display: swap;
+      }
+
+      /* The darkroom: a print on the easel in daylight, the room under the safelight at night. */
+      :root {
+        --seam-ground: #f2f1ec;
+        --seam-paper: #fcfbf8;
+        --seam-sunk: #e6e4dd;
+        --seam-ink: #17140f;
+        --seam-ink-2: #45403a;
+        --seam-muted: #5f5950;
+        --seam-easel: #f2c318;
+        --seam-on-easel: #17140f;
+        --seam-rule: rgba(23, 20, 15, 0.14);
+        --seam-rule-strong: rgba(23, 20, 15, 0.32);
+        --seam-action: #17140f;
+        --seam-on-action: #fcfbf8;
+        --seam-select: #17140f;
+        --seam-select-fill: #fbefb6;
+        --seam-same: #17140f;
+        --seam-mark: #b8121f;
+        --seam-mark-bg: #fbe3e1;
+        --seam-focus: #17140f;
+        --seam-selection: rgba(242, 195, 24, 0.5);
+        --seam-bar: #17140f;
+        --seam-font: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+        --seam-font-display: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+        --seam-display-stretch: 72%;
+        --seam-fs-h: clamp(1.5rem, 1.15rem + 1.2vw, 2.125rem);
+        --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+        --motion-fast: 150ms;
+        --motion-reveal: 800ms;
+        color-scheme: light dark;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --seam-ground: #100e0c;
+          --seam-paper: #1a1714;
+          --seam-sunk: #26221d;
+          --seam-ink: #f1ebe1;
+          --seam-ink-2: #cfc6b8;
+          --seam-muted: #a89e90;
+          --seam-easel: #e8a33a;
+          --seam-on-easel: #100e0c;
+          --seam-rule: rgba(241, 235, 225, 0.13);
+          --seam-rule-strong: rgba(241, 235, 225, 0.32);
+          --seam-action: #f1ebe1;
+          --seam-on-action: #100e0c;
+          --seam-select: #f1ebe1;
+          --seam-select-fill: rgba(241, 235, 225, 0.07);
+          --seam-same: #f1ebe1;
+          --seam-mark: #ff7b6e;
+          --seam-mark-bg: rgba(255, 123, 110, 0.12);
+          --seam-focus: #e8a33a;
+          --seam-selection: rgba(232, 163, 58, 0.4);
+          --seam-bar: #f1ebe1;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--seam-ground);
+        scrollbar-color: var(--seam-rule-strong) var(--seam-ground);
+      }
+
+      body {
+        margin: 0;
+        background: var(--seam-ground);
+        color: var(--seam-ink);
+        font-family: var(--seam-font);
+        font-size: 1rem;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      ::selection {
+        background: var(--seam-selection);
+        color: var(--seam-ink);
+      }
+
+      a {
+        color: inherit;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.2em;
+      }
+
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--seam-focus);
+        outline-offset: 2px;
+      }
+
+      .wrap {
+        width: min(100% - 2.5rem, 84rem);
+        margin-inline: auto;
+      }
+
+      /* The easel's yellow, as a band across the top. */
+      .bar {
+        background: var(--seam-easel);
+        color: var(--seam-on-easel);
+      }
+
+      .bar .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem 2.5rem;
+        align-items: end;
+        justify-content: space-between;
+        padding-block: clamp(1.25rem, 3vw, 2rem) clamp(1rem, 2.4vw, 1.5rem);
+      }
+
+      .bar :focus-visible {
+        outline-color: var(--seam-on-easel);
+      }
+
+      h1 {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.75rem;
+        align-items: end;
+        margin: 0;
+        font-weight: 400;
+      }
+
+      .name {
+        font-size: clamp(3.25rem, 2rem + 5vw, 6rem);
+        font-stretch: 62%;
+        font-weight: 800;
+        line-height: 0.8;
+        letter-spacing: -0.01em;
+        text-transform: uppercase;
+      }
+
+      .line {
+        max-width: 40ch;
+        padding-bottom: 0.125rem;
+        font-size: clamp(1rem, 0.94rem + 0.3vw, 1.1875rem);
+        font-weight: 500;
+        line-height: 1.35;
+        text-wrap: balance;
+      }
+
+      .bar nav {
+        display: flex;
+        gap: 1.5rem;
+        font-weight: 650;
+      }
+
+      .bar nav a {
+        padding-block: 0.625rem 0.125rem;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 0.3em;
+      }
+
+      main {
+        padding-block: clamp(1.5rem, 3vw, 2.5rem) 1rem;
+      }
+
+      footer {
+        padding-block: 2rem 3rem;
+        border-top: 1px solid var(--seam-rule-strong);
+        color: var(--seam-muted);
+        font-size: 0.875rem;
+        line-height: 1.6;
+      }
+
+      footer p {
+        max-width: 80ch;
+        margin: 0 0 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap">
+        <h1>
+          <span class="name">Seam</span>
+          <span class="line">Two photos in, one panorama out, stitched on your GPU by six versions of one pipeline, each checked byte for byte against the first.</span>
+        </h1>
+        <nav aria-label="Project">
+          <a href="https://github.com/tranlynhathao/seam/blob/main/docs/web.md">How it works</a>
+          <a href="https://github.com/tranlynhathao/seam">Source code</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="demo" data-samples="../test-images/"></div>
+      <noscript>The demo needs JavaScript.</noscript>
+    </main>
+    <footer class="wrap">
+      <p>
+        Seam is the browser version of a final project for CSC14120 Parallel Programming at the University of Science,
+        VNU-HCM, by Bùi Huy Giáp and Trần Lý Nhật Hào. V0 is its sequential C++, compiled to WebAssembly; V1 to V4 are
+        its CUDA versions, ported to WebGPU kernel for kernel.
+      </p>
+      <p>Your photos are never uploaded: everything runs on this device. Type: Archivo (SIL OFL). Icons: Lucide (ISC).</p>
+    </footer>
+    <script type="module">
+      import { mountPanoramaDemo } from "./src/app.js";
+      mountPanoramaDemo(document.getElementById("demo"), window.PANO_OPTIONS ?? {});
+    </script>
+  </body>
+</html>
