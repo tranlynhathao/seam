@@ -1,0 +1,104 @@
+# The web version
+
+The demo runs every version of the course project in a browser, on the visitor's own device, and checks each one against V0 byte for byte.
+
+- **V0** is the sequential C++ compiled to WebAssembly. It runs in a worker thread, on one CPU core.
+- **V1 to V4** are the CUDA versions ported to WebGPU kernel for kernel: the same kernels, launched in the same order, with the same waits for the GPU and the same buffers. The CPU stages they keep run V0's own code in WebAssembly.
+- **V5** is a new version built for the browser. It uses what WebGPU does well, where a port has to copy what CUDA does.
+
+## The versions
+
+| Version | What it changes | Kernel launches | Waits for the GPU | Buffers created |
+| --- | --- | ---: | ---: | ---: |
+| V0 | Sequential, one CPU core | none | none | none |
+| V1 | Stages 1, 2 and 6b on the GPU, one thread per pixel. Detection waits for each level's candidate count, sorts with a 56-pass radix sort, and the blurred pyramids go back to the CPU for stages 3 to 5 | 3746 | 35 | 52 |
+| V2 | Description and matching on the GPU too, so only keypoints and matches come back | 3756 | 21 | 63 |
+| V3 | V2 that keeps its buffers between runs, with its inputs placed before the run and the panorama read in place | 3756 | 21 | 0 |
+| V4 | V3 with one sort for every level of both photos, only on the bits the scores use, and one wait in detection instead of sixteen | 213 to 215 | 6 | 0 |
+| V5 | Built for the browser: see below | 19 | 2 | 0 |
+
+The counts are per run, from `web/test/gpu.mjs` (the same on every pair, except V4's launches, which follow the number of score bits). A launch is a kernel, or a dispatch in WebGPU; a wait is a read from the GPU that the CPU has to wait for. V3 and V4 create their buffers in the first run and take them from their pool after that. V5 keeps its buffers between runs and makes a new one only when a larger photo needs it.
+
+## Porting CUDA to WebGPU
+
+`web/src/gpu-runtime.js` does what `src/cuda_util.h` does: buffers from a pool or created, launches, uploads and downloads, and a count of each. `web/src/gpu-kernels.js` has one WGSL shader per `__global__` function of `src/gpu_stages.h`, `src/gpu_features.h` and `src/v4.cu`, with the same name, block size and work per thread. `web/src/gpu-stages.js` has their host functions, and `web/src/gpu-versions.js` each version's `run_pipeline`. Where WGSL has no equivalent:
+
+- **No 8-bit integers.** A grayscale image is its bytes packed four to a 32-bit word, in the same order as CUDA's `uint8_t` array; a thread computes the four pixels of a word, so two threads never write one word.
+- **No 64-bit integers.** A score is two 32-bit words, and the 64-bit products are built from 16-bit pieces. V4's `atomicMax` on the largest score becomes an `atomicOr` of every score: V4 uses only its highest bit, which is the same.
+- **No pointers.** Offsets that CUDA adds to a pointer go in the kernel's arguments. A pyramid's blurred levels share one buffer, each starting at a multiple of 256 bytes, where V1 passes an array of pointers.
+- **No forward-progress guarantee.** The prefix sum of V1 to V4 is a decoupled look-back scan (Merrill and Garland, NVR-2016-002): a workgroup waits for the sum of the chunks before its own. CUDA runs every block to the end; WebGPU doesn't promise that, and some Apple GPUs don't give it ([Smith, Levien and Owens, SPAA 2025](https://doi.org/10.1145/3694906.3743326)). As in their decoupled fallback, a workgroup that has read an earlier chunk's status 4096 times without an answer computes that chunk's sum itself. The sum is the same either way.
+- **No page-locked memory.** V3 and V4 place their inputs, before the run and outside its time, in buffers the page writes and the GPU reads, and read the panorama from a mapped buffer without a copy. Both come from the pool, as V3's `cudaMallocHost` memory does. V1 and V2 upload from the page's memory and copy the panorama out.
+- **No streams.** A page has one queue, where copies and kernels run in the order they were submitted. V4 overlaps the upload of photo B with the work on photo A on a second CUDA stream, which can't be done here, so the port of V4 has its detection change only.
+
+## V5: built for the browser
+
+V5 is organised around what a browser costs: each wait for the GPU is a round trip through the page's event loop, and each dispatch has a fixed price. Stages 1 to 5 go to the GPU in one submission, and the page waits twice: for the best RANSAC hypothesis with its correspondences (32 KB), and for the panorama.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/web-pipeline.dark.svg">
+  <img src="diagrams/web-pipeline.light.svg" width="880" alt="Three lanes: GPU, the page on the CPU, and a worker on the CPU. The page decodes the two photos and sends them to the GPU and to the worker. The GPU detects corners and keeps the strongest 2000, describes and matches them and tests the RANSAC hypotheses, then sends the best homography to the page. The page refits it and sets up the projection, and sends the mapping to the GPU, which warps and blends the panorama. Meanwhile the worker runs V0, one stage at a time; the page compares its results with V5's, byte for byte.">
+</picture>
+
+| Stage | V5 | How |
+| --- | --- | --- |
+| 1 Preprocess | GPU | grayscale, then the 8-level pyramid, one dispatch per level |
+| 2 Detect | GPU | FAST-9 into one bit per pixel, then Harris and 9×9 suppression for the 16×16 tiles that have a corner |
+| 2 Select | GPU | the 2000 strongest, as V0 keeps them, by radix select |
+| 3 Describe | GPU | one workgroup per keypoint: the blur of its patch, orientation by intensity centroid, 256-bit BRIEF |
+| 4 Match | GPU | nearest neighbours in both directions, the ratio test and the cross-check |
+| 5 RANSAC | GPU, then CPU | V0's 2000 samples, a thread per hypothesis to fit it, a workgroup per hypothesis to count its inliers; the CPU refits the best one with V0's code |
+| 6a Set up | CPU | V0's code: projection, canvas, mapping |
+| 6b Warp and blend | GPU | bilinear sampling and feathering, one thread per pixel |
+
+What it does differently from the ports:
+
+- **No prefix sum.** Each corner takes a slot with an atomic counter, so their order varies from run to run. The selection's keys hold the raster position after the score, which puts them back in V0's order.
+- **No sort.** While corners are found, each level counts them by the first 12 bits of their key. The selection refines only the bin where the limit falls, 8 bits at a time, until the undecided keys fit in workgroup memory. V4 needs a radix sort of more than 50 passes, one per bit of its keys.
+- **Every level at once.** The pyramid is one buffer of packed words holding every level of both photos, and each detection dispatch covers them all.
+- **Indirect dispatch.** The tile pass reads its workgroup count from a buffer the GPU wrote, so the CPU doesn't wait to read it.
+- **Kept buffers.** Every buffer stays for the next run; a run makes one only when a larger photo needs it.
+
+The CUDA version of V5, `src/v5.cu`, follows the same plan: [`cuda-v5.md`](cuda-v5.md).
+
+## Getting the same bytes as V0
+
+Every stage up to the homography is integer arithmetic, and the GPU versions give the same keypoints, scores, descriptors and matches as V0 by construction. The warp is floating point, where that is harder:
+
+- On an Apple M1 (Metal, through Dawn), 31% of 1,048,576 random single-precision divisions were not correctly rounded, and the shader compiler fused or reordered sums in larger shaders. WGSL allows both: see its sections on [floating-point accuracy](https://www.w3.org/TR/WGSL/#concrete-float-accuracy) and [reassociation and fusion](https://www.w3.org/TR/WGSL/#reassociation-and-fusion).
+- The warp shader divides with its own `div()`, built from integer operations and correctly rounded: no error on the same 1,048,576 pairs nor on the edge cases tested.
+- Every intermediate result passes through `min(x, inf)`, with `inf` read from a uniform buffer. The compiler can't see that this changes nothing, so it can't fuse or reorder across it.
+- RANSAC's fit takes square roots. WGSL's `sqrt` may be off by several ulp, so the shader corrects it to the correctly rounded result (`csqrt()`). The trigonometry of the setup runs on the CPU.
+
+The C++ standard library doesn't promise the same results everywhere either: single-precision `cos` gave a different bit on macOS than in Emscripten's library, which changed 5 bytes of one 4K panorama. `src/geometry.h` now evaluates `sin`, `cos`, `atan2`, `hypot` and `acos` in double precision and rounds once. These run on the CPU only; the CUDA versions use the same tables.
+
+With these, the WebAssembly V0 writes the same panoramas as the native V0 (`web/test/v0.mjs`), and V1 to V5 the same as V0 at every stage (`web/test/gpu.mjs`), on all nine sample pairs. V1 to V4 use V5's warp shader, which is their `warp_blend_kernel` with these two changes.
+
+## Results
+
+`node web/test/gpu.mjs small medium large --runs 3` on an Apple M1, macOS, through Dawn (npm package `webgpu` 0.6.2), on 2026-12-20; the full output is in [`measurements/2026-12-20_m1_versions.txt`](measurements/2026-12-20_m1_versions.txt). Every version is the fastest of three runs; the first run of each includes creating its buffers. Times run from pixels in memory to the panorama in memory, in milliseconds. Every version gave V0's keypoints, descriptors, matches, homography and panorama on every pair.
+
+| Pair | Size | V0 | V1 | V2 | V3 | V4 | V5 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1, 2 | 1280×720 | 293.8 | 286.9 | 241.2 | 233.7 | 77.2 | 15.2 |
+| 3, 4 | 1280×720 | 173.1 | 201.8 | 166.3 | 162.8 | 70.8 | 15.4 |
+| 5, 6 | 1280×720 | 160.7 | 156.8 | 126.8 | 139.5 | 87.4 | 15.4 |
+| 1, 2 | 1920×1080 | 630.2 | 440.2 | 423.6 | 398.3 | 105.7 | 24.5 |
+| 3, 4 | 1920×1080 | 351.7 | 358.1 | 329.9 | 303.1 | 88.9 | 22.8 |
+| 5, 6 | 1920×1080 | 286.3 | 194.6 | 155.7 | 120.7 | 96.0 | 19.2 |
+| 1, 2 | 3840×2160 | 2163.0 | 955.6 | 820.2 | 751.6 | 243.9 | 78.8 |
+| 3, 4 | 3840×2160 | 1243.1 | 652.8 | 601.9 | 568.4 | 215.3 | 71.7 |
+| 5, 6 | 3840×2160 | 1250.9 | 505.6 | 398.1 | 286.6 | 161.9 | 53.8 |
+
+- **V1** is slower than V0 on two of the small and medium pairs and within 2% of it on two more: 3746 launches and 35 waits cost about what the GPU saves on few pixels. At 4K it is 1.9 to 2.5 times as fast.
+- **V2** is 4 to 21% faster than V1: it stops sending the blurred pyramids back.
+- **V3** is faster than V2 on eight of the nine pairs, by up to 28%, and 10% slower on the third small pair.
+- **V4** is 1.3 to 3.8 times as fast as V3. Its launches fall from 3756 to about 214, and its waits from 21 to 6.
+- **V5** is 3.0 to 5.7 times as fast as V4, and 10 to 27 times as fast as V0.
+
+Detection is most of V0's time, and it grows with the number of corners: pair 1, 2 has the most, 2.8 and 1.6 million at 4K against about 90,000 per photo for pair 5, 6.
+
+These are the WebGPU versions on an M1. The CUDA versions run on an NVIDIA GPU, where launches and waits cost less, so their ratios differ: V5 against V4 in CUDA is in [`cuda-v5.md`](cuda-v5.md).
+
+## Browser support
+
+V1 to V5 need WebGPU: recent Chrome, Edge and Safari have it, and Firefox on Windows. Elsewhere the page runs V0 only and says so. V5's GPU times per stage need the `timestamp-query` feature; without it the page shows its CPU steps and total only.

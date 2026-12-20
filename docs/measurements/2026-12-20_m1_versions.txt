@@ -1,0 +1,56 @@
+# node web/test/gpu.mjs small medium large --runs 3   (2026-12-20 09:15 +0700, Apple M1, Node v26.11.1, webgpu 0.6.2)
+adapter: apple metal-3 Metal driver on macOS Version 26.7.5 (Build 25G5511b); features: timestamp-query
+small12: V0 (wasm) 293.8 ms best of 3 (411, 353, 294); last run [preprocess 26.9, detect 206.0, describe 10.1, match 23.4, ransac 2.0, setup 0.0, warp 25.4]
+  V1 OK 286.9 ms best of 3 (320, 290, 287); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 241.2 ms best of 3 (241, 524, 282); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 233.7 ms best of 3 (241, 234, 234); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 77.2 ms best of 3 (83, 77, 77); 215 launches, 6 waits, 0 buffers created
+  V5 OK 15.2 ms best of 3 (20, 15, 15); 19 launches, 2 waits, 0 buffers created
+small34: V0 (wasm) 173.1 ms best of 3 (173, 178, 173); last run [preprocess 26.5, detect 78.5, describe 10.0, match 23.7, ransac 3.1, setup 0.1, warp 31.7]
+  V1 OK 201.8 ms best of 3 (226, 215, 202); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 166.3 ms best of 3 (168, 166, 173); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 162.8 ms best of 3 (163, 163, 193); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 70.8 ms best of 3 (77, 71, 71); 213 launches, 6 waits, 0 buffers created
+  V5 OK 15.4 ms best of 3 (15, 15, 18); 19 launches, 2 waits, 0 buffers created
+small56: V0 (wasm) 160.7 ms best of 3 (267, 178, 161); last run [preprocess 41.0, detect 54.8, describe 9.8, match 22.7, ransac 3.1, setup 0.0, warp 29.2]
+  V1 OK 156.8 ms best of 3 (165, 157, 344); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 126.8 ms best of 3 (192, 133, 127); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 139.5 ms best of 3 (140, 168, 350); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 87.4 ms best of 3 (139, 140, 87); 214 launches, 6 waits, 0 buffers created
+  V5 OK 15.4 ms best of 3 (21, 15, 16); 19 launches, 2 waits, 0 buffers created
+medium12: V0 (wasm) 630.2 ms best of 3 (858, 676, 630); last run [preprocess 59.6, detect 479.7, describe 11.2, match 23.6, ransac 2.1, setup 0.0, warp 54.1]
+  V1 OK 440.2 ms best of 3 (529, 452, 440); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 423.6 ms best of 3 (438, 424, 424); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 398.3 ms best of 3 (398, 418, 404); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 105.7 ms best of 3 (129, 106, 108); 215 launches, 6 waits, 0 buffers created
+  V5 OK 24.5 ms best of 3 (32, 25, 25); 19 launches, 2 waits, 0 buffers created
+medium34: V0 (wasm) 351.7 ms best of 3 (559, 352, 401); last run [preprocess 64.8, detect 201.8, describe 10.5, match 23.5, ransac 3.4, setup 0.0, warp 97.5]
+  V1 OK 358.1 ms best of 3 (398, 358, 358); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 329.9 ms best of 3 (331, 330, 331); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 303.1 ms best of 3 (309, 307, 303); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 88.9 ms best of 3 (111, 90, 89); 213 launches, 6 waits, 0 buffers created
+  V5 OK 22.8 ms best of 3 (30, 23, 34); 19 launches, 2 waits, 0 buffers created
+medium56: V0 (wasm) 286.3 ms best of 3 (287, 286, 291); last run [preprocess 62.3, detect 122.1, describe 11.1, match 23.4, ransac 3.2, setup 0.0, warp 68.5]
+  V1 OK 194.6 ms best of 3 (237, 477, 195); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 155.7 ms best of 3 (156, 183, 164); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 120.7 ms best of 3 (203, 161, 121); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 96.0 ms best of 3 (114, 96, 105); 214 launches, 6 waits, 0 buffers created
+  V5 OK 19.2 ms best of 3 (27, 19, 19); 19 launches, 2 waits, 0 buffers created
+large12: V0 (wasm) 2163.0 ms best of 3 (2232, 2163, 2723); last run [preprocess 258.3, detect 2174.8, describe 14.9, match 23.6, ransac 1.8, setup 0.0, warp 249.3]
+  V1 OK 955.6 ms best of 3 (956, 1049, 1028); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 820.2 ms best of 3 (1001, 921, 820); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 751.6 ms best of 3 (804, 758, 752); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 243.9 ms best of 3 (319, 247, 244); 215 launches, 6 waits, 0 buffers created
+  V5 OK 78.8 ms best of 3 (119, 79, 79); 19 launches, 2 waits, 0 buffers created
+large34: V0 (wasm) 1243.1 ms best of 3 (1334, 1243, 1282); last run [preprocess 234.6, detect 708.8, describe 11.7, match 26.1, ransac 4.4, setup 0.1, warp 296.3]
+  V1 OK 652.8 ms best of 3 (765, 677, 653); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 601.9 ms best of 3 (610, 602, 630); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 568.4 ms best of 3 (634, 576, 568); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 215.3 ms best of 3 (343, 215, 270); 215 launches, 6 waits, 0 buffers created
+  V5 OK 71.7 ms best of 3 (124, 75, 72); 19 launches, 2 waits, 0 buffers created
+large56: V0 (wasm) 1250.9 ms best of 3 (1251, 1861, 2941); last run [preprocess 992.4, detect 1170.8, describe 20.8, match 63.5, ransac 11.6, setup 0.1, warp 681.9]
+  V1 OK 505.6 ms best of 3 (598, 506, 547); 3746 launches, 35 waits, 52 buffers created
+  V2 OK 398.1 ms best of 3 (493, 430, 398); 3756 launches, 21 waits, 63 buffers created
+  V3 OK 286.6 ms best of 3 (383, 287, 304); 3756 launches, 21 waits, 0 buffers created
+  V4 OK 161.9 ms best of 3 (251, 162, 163); 214 launches, 6 waits, 0 buffers created
+  V5 OK 53.8 ms best of 3 (91, 54, 73); 19 launches, 2 waits, 0 buffers created

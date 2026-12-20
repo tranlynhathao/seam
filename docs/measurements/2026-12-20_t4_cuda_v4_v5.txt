@@ -1,0 +1,526 @@
+# CUDA V4 and V5 on Tesla T4 (driver 620.70.10, release 12.8, c++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0), 2026-12-20 02:13 UTC
+# build.sh: 3 warning lines, all nvcc's notice that architectures before sm_75 are deprecated (3)
+
+## build/verify <pair>: every version against V0
+### small 12
+version 1: OK, 1970x807, 0 of 4769370 bytes differ, largest difference 0
+version 2: OK, 1970x807, 0 of 4769370 bytes differ, largest difference 0
+version 3: OK, 1970x807, 0 of 4769370 bytes differ, largest difference 0
+version 4: OK, 1970x807, 0 of 4769370 bytes differ, largest difference 0
+version 5: OK, 1970x807, 0 of 4769370 bytes differ, largest difference 0
+### small 34
+version 1: OK, 1785x725, 0 of 3882375 bytes differ, largest difference 0
+version 2: OK, 1785x725, 0 of 3882375 bytes differ, largest difference 0
+version 3: OK, 1785x725, 0 of 3882375 bytes differ, largest difference 0
+version 4: OK, 1785x725, 0 of 3882375 bytes differ, largest difference 0
+version 5: OK, 1785x725, 0 of 3882375 bytes differ, largest difference 0
+### small 56
+version 1: OK, 1667x742, 0 of 3710742 bytes differ, largest difference 0
+version 2: OK, 1667x742, 0 of 3710742 bytes differ, largest difference 0
+version 3: OK, 1667x742, 0 of 3710742 bytes differ, largest difference 0
+version 4: OK, 1667x742, 0 of 3710742 bytes differ, largest difference 0
+version 5: OK, 1667x742, 0 of 3710742 bytes differ, largest difference 0
+### medium 12
+version 1: OK, 2939x1204, 0 of 10615668 bytes differ, largest difference 0
+version 2: OK, 2939x1204, 0 of 10615668 bytes differ, largest difference 0
+version 3: OK, 2939x1204, 0 of 10615668 bytes differ, largest difference 0
+version 4: OK, 2939x1204, 0 of 10615668 bytes differ, largest difference 0
+version 5: OK, 2939x1204, 0 of 10615668 bytes differ, largest difference 0
+### medium 34
+version 1: OK, 2678x1088, 0 of 8740992 bytes differ, largest difference 0
+version 2: OK, 2678x1088, 0 of 8740992 bytes differ, largest difference 0
+version 3: OK, 2678x1088, 0 of 8740992 bytes differ, largest difference 0
+version 4: OK, 2678x1088, 0 of 8740992 bytes differ, largest difference 0
+version 5: OK, 2678x1088, 0 of 8740992 bytes differ, largest difference 0
+### medium 56
+version 1: OK, 2493x1111, 0 of 8309169 bytes differ, largest difference 0
+version 2: OK, 2493x1111, 0 of 8309169 bytes differ, largest difference 0
+version 3: OK, 2493x1111, 0 of 8309169 bytes differ, largest difference 0
+version 4: OK, 2493x1111, 0 of 8309169 bytes differ, largest difference 0
+version 5: OK, 2493x1111, 0 of 8309169 bytes differ, largest difference 0
+### large 12
+version 1: OK, 6014x2429, 0 of 43824018 bytes differ, largest difference 0
+version 2: OK, 6014x2429, 0 of 43824018 bytes differ, largest difference 0
+version 3: OK, 6014x2429, 0 of 43824018 bytes differ, largest difference 0
+version 4: OK, 6014x2429, 0 of 43824018 bytes differ, largest difference 0
+version 5: OK, 6014x2429, 0 of 43824018 bytes differ, largest difference 0
+### large 34
+version 1: OK, 5351x2174, 0 of 34899222 bytes differ, largest difference 0
+version 2: OK, 5351x2174, 0 of 34899222 bytes differ, largest difference 0
+version 3: OK, 5351x2174, 0 of 34899222 bytes differ, largest difference 0
+version 4: OK, 5351x2174, 0 of 34899222 bytes differ, largest difference 0
+version 5: OK, 5351x2174, 0 of 34899222 bytes differ, largest difference 0
+### large 56
+version 1: OK, 4971x2220, 0 of 33106860 bytes differ, largest difference 0
+version 2: OK, 4971x2220, 0 of 33106860 bytes differ, largest difference 0
+version 3: OK, 4971x2220, 0 of 33106860 bytes differ, largest difference 0
+version 4: OK, 4971x2220, 0 of 33106860 bytes differ, largest difference 0
+version 5: OK, 4971x2220, 0 of 33106860 bytes differ, largest difference 0
+
+## build/stitch <pair> --version N --runs 20
+small 12 version 4: 1280x720 + 1280x720 -> 1970x807, avg 12.388 ms, min 11.558 ms over 20 runs
+small 12 version 5: 1280x720 + 1280x720 -> 1970x807, avg 2.995 ms, min 2.973 ms over 20 runs
+small 34 version 4: 1280x720 + 1280x720 -> 1785x725, avg 13.663 ms, min 13.496 ms over 20 runs
+small 34 version 5: 1280x720 + 1280x720 -> 1785x725, avg 2.772 ms, min 2.759 ms over 20 runs
+small 56 version 4: 1280x720 + 1280x720 -> 1667x742, avg 13.385 ms, min 12.794 ms over 20 runs
+small 56 version 5: 1280x720 + 1280x720 -> 1667x742, avg 2.916 ms, min 2.904 ms over 20 runs
+medium 12 version 4: 1920x1080 + 1920x1080 -> 2939x1204, avg 16.426 ms, min 13.755 ms over 20 runs
+medium 12 version 5: 1920x1080 + 1920x1080 -> 2939x1204, avg 4.615 ms, min 4.595 ms over 20 runs
+medium 34 version 4: 1920x1080 + 1920x1080 -> 2678x1088, avg 14.438 ms, min 14.374 ms over 20 runs
+medium 34 version 5: 1920x1080 + 1920x1080 -> 2678x1088, avg 4.347 ms, min 4.333 ms over 20 runs
+medium 56 version 4: 1920x1080 + 1920x1080 -> 2493x1111, avg 13.626 ms, min 13.548 ms over 20 runs
+medium 56 version 5: 1920x1080 + 1920x1080 -> 2493x1111, avg 4.173 ms, min 4.161 ms over 20 runs
+large 12 version 4: 3840x2160 + 3840x2160 -> 6014x2429, avg 43.849 ms, min 39.830 ms over 20 runs
+large 12 version 5: 3840x2160 + 3840x2160 -> 6014x2429, avg 20.515 ms, min 17.314 ms over 20 runs
+large 34 version 4: 3840x2160 + 3840x2160 -> 5351x2174, avg 40.895 ms, min 36.967 ms over 20 runs
+large 34 version 5: 3840x2160 + 3840x2160 -> 5351x2174, avg 16.593 ms, min 15.797 ms over 20 runs
+large 56 version 4: 3840x2160 + 3840x2160 -> 4971x2220, avg 36.008 ms, min 32.753 ms over 20 runs
+large 56 version 5: 3840x2160 + 3840x2160 -> 4971x2220, avg 16.140 ms, min 15.371 ms over 20 runs
+
+## build/profile_gpu small img1 img2 --version 4 --runs 10
+V4 profile on Tesla T4: 1280x720 pair -> 1970x807, average of 10 runs per pass after 1 warm-up
+
+| Stage | Avg (ms) | Min (ms) | Share |
+|---|---:|---:|---:|
+| U Upload images * | 0.90 | 0.90 | 8.0% |
+| 1 Preprocess (gray + pyramid + blur, both images) * | 0.72 | 0.62 | 6.4% |
+| 2 Detect (FAST + Harris + NMS + top-K, all levels) * | 4.29 | 3.68 | 38.1% |
+| D Download data for the CPU stages * | 0.08 | 0.07 | 0.7% |
+| 3 Describe (orientation + rotated BRIEF) * | 0.65 | 0.56 | 5.8% |
+| 4 Match (Hamming, ratio test, cross-check) * | 0.71 | 0.63 | 6.3% |
+| 5 RANSAC homography | 3.00 | 2.99 | 26.7% |
+| 6a Warp setup (camera, canvas, tables) | 0.01 | 0.01 | 0.1% |
+| 6b Warp + blend * | 0.14 | 0.13 | 1.3% |
+| P Download panorama * | 0.74 | 0.74 | 6.6% |
+| F Free device memory * | 0.01 | 0.01 | 0.1% |
+* uses the GPU; wall time, device synchronized at both ends
+
+| Stage | Wall (ms) | GPU events (ms) | Kernels (ms) | Copies (ms) | Alloc + free (ms) | Other (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| U | 0.905 | 0.062 | 0.000 | 0.977 | 0.000 | -0.073 |
+| 1 | 0.722 | 0.716 | 0.794 | 0.000 | 0.002 | -0.075 |
+| 2 | 4.288 | 4.281 | 3.875 | 0.012 | 0.003 | 0.397 |
+| D | 0.075 | 0.069 | 0.000 | 0.072 | 0.000 | 0.003 |
+| 3 | 0.647 | 0.640 | 0.550 | 0.000 | 0.001 | 0.097 |
+| 4 | 0.709 | 0.702 | 0.613 | 0.000 | 0.001 | 0.095 |
+| 5 | 2.997 | 2.991 | 0.000 | 0.000 | 0.000 | 2.997 |
+| 6a | 0.008 | 0.002 | 0.000 | 0.000 | 0.000 | 0.008 |
+| 6b | 0.144 | 0.138 | 0.127 | 0.000 | 0.000 | 0.018 |
+| P | 0.740 | 0.733 | 0.000 | 0.736 | 0.000 | 0.004 |
+| F | 0.009 | 0.003 | 0.000 | 0.000 | 0.004 | 0.006 |
+
+End to end, no probes: avg 12.84 ms, min 12.82 ms (stages above add up to 11.24 ms)
+Kernels 5.96 ms in 215 launches; copies 1.80 ms, 10.4 MB in 10; alloc + free 0.01 ms, 65 buffers
+Event overhead: 4.10 us per launch, 0.88 ms of the kernel time above
+Peak device memory in use: 79.7 MB
+
+| Operation | Kind | Stage | Calls | Total (ms) | Each (us) |
+|---|---|---|---:|---:|---:|
+| harris_scores | kernel | 2 | 16 | 1.017 | 63.6 |
+| input_image | copy | U | 2 | 0.902 | 451.1 |
+| local_maxima | kernel | 2 | 16 | 0.805 | 50.3 |
+| sort_pass | kernel | 2 | 54 | 0.737 | 13.7 |
+| panorama | copy | P | 1 | 0.736 | 736.2 |
+| nearest_neighbors | kernel | 4 | 2 | 0.593 | 296.6 |
+| candidate_scan | kernel | 2 | 16 | 0.580 | 36.3 |
+| fast_corners | kernel | 2 | 16 | 0.464 | 29.0 |
+| orientation_bins | kernel | 3 | 2 | 0.319 | 159.7 |
+| blur_horizontal | kernel | 1 | 16 | 0.285 | 17.8 |
+| blur_vertical | kernel | 1 | 16 | 0.272 | 17.0 |
+| describe | kernel | 3 | 2 | 0.230 | 115.1 |
+| gather_candidates | kernel | 2 | 16 | 0.195 | 12.2 |
+| downscale | kernel | 1 | 14 | 0.186 | 13.3 |
+| warp_blend | kernel | 6b | 1 | 0.102 | 102.3 |
+| tables | copy | U | 2 | 0.075 | 37.6 |
+| keypoints | copy | D | 2 | 0.054 | 26.9 |
+| to_gray | kernel | 1 | 2 | 0.051 | 25.6 |
+| scan_clear | kernel | 2 | 16 | 0.044 | 2.7 |
+| canvas_clear | kernel | 6b | 1 | 0.024 | 24.3 |
+| sort_pack | kernel | 2 | 1 | 0.016 | 15.8 |
+| candidate_count | copy | 2 | 1 | 0.012 | 12.4 |
+| matches | copy | D | 1 | 0.010 | 9.5 |
+| match_count | copy | D | 1 | 0.009 | 9.0 |
+| sort_clear | kernel | 2 | 2 | 0.008 | 4.0 |
+| match_scan | kernel | 4 | 1 | 0.008 | 7.9 |
+| take_strongest | kernel | 2 | 1 | 0.006 | 5.6 |
+| match_flags | kernel | 4 | 1 | 0.004 | 4.4 |
+| gather_matches | kernel | 4 | 1 | 0.004 | 4.4 |
+| stats_clear | kernel | 2 | 1 | 0.004 | 3.8 |
+| pool_put_back | free | F | 43 | 0.004 | 0.1 |
+| scan_clear | kernel | 4 | 1 | 0.003 | 2.9 |
+| pool_take | alloc | 1 | 34 | 0.002 | 0.1 |
+| pool_take | alloc | 2 | 16 | 0.001 | 0.1 |
+| pool_put_back | free | 2 | 14 | 0.001 | 0.1 |
+| pool_take | alloc | 4 | 6 | 0.000 | 0.1 |
+| pool_put_back | free | 4 | 4 | 0.000 | 0.1 |
+| pool_take | alloc | U | 4 | 0.000 | 0.1 |
+| pool_take | alloc | 3 | 4 | 0.000 | 0.1 |
+| pool_put_back | free | 3 | 2 | 0.000 | 0.1 |
+| pool_put_back | free | 1 | 2 | 0.000 | 0.1 |
+| pool_take | alloc | 6b | 1 | 0.000 | 0.1 |
+
+Copying the loaded images to page-locked memory: 13.97 ms, once, not in any time above
+
+## build/profile_gpu small img1 img2 --version 5 --runs 10
+V5 profile on Tesla T4: 1280x720 pair -> 1970x807, average of 10 runs per pass after 1 warm-up
+
+| Stage | Avg (ms) | Min (ms) | Share |
+|---|---:|---:|---:|
+| U Upload images * | 0.89 | 0.89 | 31.1% |
+| 1 Preprocess (gray + pyramid + blur, both images) * | 0.11 | 0.11 | 3.7% |
+| 2 Detect (FAST + Harris + NMS + top-K, all levels) * | 0.59 | 0.58 | 20.7% |
+| D Download data for the CPU stages * | 0.02 | 0.02 | 0.7% |
+| 3 Describe (orientation + rotated BRIEF) * | 0.22 | 0.22 | 7.7% |
+| 4 Match (Hamming, ratio test, cross-check) * | 0.17 | 0.17 | 6.0% |
+| 5 RANSAC homography * | 0.08 | 0.08 | 2.9% |
+| 6a Warp setup (camera, canvas, tables) | 0.01 | 0.01 | 0.2% |
+| 6b Warp + blend * | 0.76 | 0.76 | 26.4% |
+| P Download panorama | 0.01 | 0.01 | 0.3% |
+| F Free device memory * | 0.01 | 0.01 | 0.2% |
+* uses the GPU; wall time, device synchronized at both ends
+
+| Stage | Wall (ms) | GPU events (ms) | Kernels (ms) | Copies (ms) | Alloc + free (ms) | Other (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| U | 0.893 | 0.023 | 0.017 | 0.898 | 0.001 | -0.022 |
+| 1 | 0.106 | 0.095 | 0.192 | 0.000 | 0.000 | -0.086 |
+| 2 | 0.593 | 0.582 | 0.602 | 0.000 | 0.000 | -0.009 |
+| D | 0.020 | 0.014 | 0.000 | 0.017 | 0.000 | 0.004 |
+| 3 | 0.222 | 0.210 | 0.208 | 0.000 | 0.000 | 0.013 |
+| 4 | 0.173 | 0.168 | 0.167 | 0.000 | 0.000 | 0.006 |
+| 5 | 0.083 | 0.072 | 0.040 | 0.000 | 0.000 | 0.043 |
+| 6a | 0.007 | 0.002 | 0.000 | 0.000 | 0.000 | 0.007 |
+| 6b | 0.757 | 0.094 | 0.102 | 0.735 | 0.000 | -0.080 |
+| P | 0.008 | 0.002 | 0.000 | 0.000 | 0.000 | 0.008 |
+| F | 0.007 | 0.002 | 0.000 | 0.000 | 0.001 | 0.006 |
+
+End to end, no probes: avg 2.35 ms, min 2.33 ms (stages above add up to 2.87 ms)
+Kernels 1.33 ms in 32 launches; copies 1.65 ms, 10.3 MB in 7; alloc + free 0.00 ms, 15 buffers
+Event overhead: 4.10 us per launch, 0.13 ms of the kernel time above
+Peak device memory in use: 18.7 MB
+
+| Operation | Kind | Stage | Calls | Total (ms) | Each (us) |
+|---|---|---|---:|---:|---:|
+| input_image | copy | U | 2 | 0.898 | 448.8 |
+| panorama | copy | 6b | 4 | 0.735 | 183.9 |
+| harris_nms | kernel | 2 | 2 | 0.370 | 185.1 |
+| describe | kernel | 3 | 2 | 0.208 | 104.2 |
+| downscale | kernel | 1 | 14 | 0.153 | 10.9 |
+| fast_corners | kernel | 2 | 2 | 0.148 | 73.9 |
+| warp_blend | kernel | 6b | 4 | 0.102 | 25.5 |
+| match | kernel | 4 | 1 | 0.085 | 84.9 |
+| select | kernel | 2 | 2 | 0.084 | 41.9 |
+| nearest | kernel | 4 | 1 | 0.082 | 82.3 |
+| ransac | kernel | 5 | 1 | 0.040 | 40.0 |
+| to_gray | kernel | 1 | 2 | 0.039 | 19.7 |
+| state_clear | kernel | U | 1 | 0.017 | 17.3 |
+| ransac_result | copy | D | 1 | 0.017 | 16.5 |
+| pool_put_back | free | F | 15 | 0.001 | 0.1 |
+| pool_take | alloc | U | 10 | 0.001 | 0.1 |
+| pool_take | alloc | 4 | 3 | 0.000 | 0.1 |
+| pool_take | alloc | 6b | 1 | 0.000 | 0.1 |
+| pool_take | alloc | 5 | 1 | 0.000 | 0.1 |
+
+Copying the loaded images to page-locked memory: 3.11 ms, once, not in any time above
+
+## build/profile_gpu medium img1 img2 --version 4 --runs 10
+V4 profile on Tesla T4: 1920x1080 pair -> 2939x1204, average of 10 runs per pass after 1 warm-up
+
+| Stage | Avg (ms) | Min (ms) | Share |
+|---|---:|---:|---:|
+| U Upload images * | 2.01 | 2.00 | 14.0% |
+| 1 Preprocess (gray + pyramid + blur, both images) * | 0.90 | 0.90 | 6.3% |
+| 2 Detect (FAST + Harris + NMS + top-K, all levels) * | 5.21 | 5.21 | 36.5% |
+| D Download data for the CPU stages * | 0.07 | 0.07 | 0.5% |
+| 3 Describe (orientation + rotated BRIEF) * | 0.43 | 0.43 | 3.0% |
+| 4 Match (Hamming, ratio test, cross-check) * | 0.44 | 0.44 | 3.1% |
+| 5 RANSAC homography | 3.36 | 3.35 | 23.5% |
+| 6a Warp setup (camera, canvas, tables) | 0.01 | 0.01 | 0.0% |
+| 6b Warp + blend * | 0.22 | 0.22 | 1.5% |
+| P Download panorama * | 1.62 | 1.62 | 11.4% |
+| F Free device memory * | 0.01 | 0.01 | 0.1% |
+* uses the GPU; wall time, device synchronized at both ends
+
+| Stage | Wall (ms) | GPU events (ms) | Kernels (ms) | Copies (ms) | Alloc + free (ms) | Other (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| U | 2.005 | 0.061 | 0.000 | 2.088 | 0.000 | -0.083 |
+| 1 | 0.902 | 0.897 | 1.215 | 0.000 | 0.003 | -0.315 |
+| 2 | 5.213 | 5.207 | 5.437 | 0.012 | 0.003 | -0.238 |
+| D | 0.073 | 0.066 | 0.000 | 0.070 | 0.000 | 0.003 |
+| 3 | 0.433 | 0.427 | 0.432 | 0.000 | 0.001 | -0.000 |
+| 4 | 0.437 | 0.432 | 0.439 | 0.000 | 0.001 | -0.003 |
+| 5 | 3.358 | 3.352 | 0.000 | 0.000 | 0.000 | 3.358 |
+| 6a | 0.007 | 0.002 | 0.000 | 0.000 | 0.000 | 0.007 |
+| 6b | 0.219 | 0.213 | 0.215 | 0.000 | 0.000 | 0.004 |
+| P | 1.623 | 1.617 | 0.000 | 1.619 | 0.000 | 0.004 |
+| F | 0.008 | 0.003 | 0.000 | 0.000 | 0.004 | 0.004 |
+
+End to end, no probes: avg 13.77 ms, min 13.75 ms (stages above add up to 14.28 ms)
+Kernels 7.74 ms in 215 launches; copies 3.79 ms, 23.2 MB in 10; alloc + free 0.01 ms, 65 buffers
+Event overhead: 4.10 us per launch, 0.88 ms of the kernel time above
+Peak device memory in use: 139.6 MB
+
+| Operation | Kind | Stage | Calls | Total (ms) | Each (us) |
+|---|---|---|---:|---:|---:|
+| input_image | copy | U | 2 | 2.011 | 1005.4 |
+| panorama | copy | P | 1 | 1.619 | 1618.9 |
+| harris_scores | kernel | 2 | 16 | 1.584 | 99.0 |
+| local_maxima | kernel | 2 | 16 | 1.243 | 77.7 |
+| candidate_scan | kernel | 2 | 16 | 0.789 | 49.3 |
+| fast_corners | kernel | 2 | 16 | 0.719 | 44.9 |
+| sort_pass | kernel | 2 | 54 | 0.708 | 13.1 |
+| blur_horizontal | kernel | 1 | 16 | 0.453 | 28.3 |
+| blur_vertical | kernel | 1 | 16 | 0.438 | 27.4 |
+| nearest_neighbors | kernel | 4 | 2 | 0.424 | 211.9 |
+| gather_candidates | kernel | 2 | 16 | 0.317 | 19.8 |
+| orientation_bins | kernel | 3 | 2 | 0.268 | 134.2 |
+| downscale | kernel | 1 | 14 | 0.232 | 16.6 |
+| warp_blend | kernel | 6b | 1 | 0.168 | 168.0 |
+| describe | kernel | 3 | 2 | 0.164 | 82.0 |
+| to_gray | kernel | 1 | 2 | 0.091 | 45.5 |
+| tables | copy | U | 2 | 0.077 | 38.5 |
+| keypoints | copy | D | 2 | 0.052 | 25.9 |
+| canvas_clear | kernel | 6b | 1 | 0.047 | 46.6 |
+| scan_clear | kernel | 2 | 16 | 0.040 | 2.5 |
+| sort_pack | kernel | 2 | 1 | 0.019 | 18.7 |
+| candidate_count | copy | 2 | 1 | 0.012 | 11.8 |
+| sort_clear | kernel | 2 | 2 | 0.010 | 5.1 |
+| matches | copy | D | 1 | 0.009 | 9.2 |
+| match_count | copy | D | 1 | 0.009 | 9.1 |
+| match_scan | kernel | 4 | 1 | 0.006 | 5.7 |
+| take_strongest | kernel | 2 | 1 | 0.004 | 4.5 |
+| pool_put_back | free | F | 43 | 0.004 | 0.1 |
+| match_flags | kernel | 4 | 1 | 0.004 | 3.7 |
+| stats_clear | kernel | 2 | 1 | 0.004 | 3.7 |
+| gather_matches | kernel | 4 | 1 | 0.004 | 3.7 |
+| scan_clear | kernel | 4 | 1 | 0.002 | 2.4 |
+| pool_take | alloc | 1 | 34 | 0.002 | 0.1 |
+| pool_take | alloc | 2 | 16 | 0.002 | 0.1 |
+| pool_put_back | free | 2 | 14 | 0.001 | 0.1 |
+| pool_take | alloc | 4 | 6 | 0.001 | 0.1 |
+| pool_take | alloc | U | 4 | 0.000 | 0.1 |
+| pool_put_back | free | 4 | 4 | 0.000 | 0.1 |
+| pool_take | alloc | 3 | 4 | 0.000 | 0.1 |
+| pool_put_back | free | 3 | 2 | 0.000 | 0.1 |
+| pool_put_back | free | 1 | 2 | 0.000 | 0.1 |
+| pool_take | alloc | 6b | 1 | 0.000 | 0.2 |
+
+Copying the loaded images to page-locked memory: 6.97 ms, once, not in any time above
+
+## build/profile_gpu medium img1 img2 --version 5 --runs 10
+V5 profile on Tesla T4: 1920x1080 pair -> 2939x1204, average of 10 runs per pass after 1 warm-up
+
+| Stage | Avg (ms) | Min (ms) | Share |
+|---|---:|---:|---:|
+| U Upload images * | 2.00 | 2.00 | 36.1% |
+| 1 Preprocess (gray + pyramid + blur, both images) * | 0.18 | 0.18 | 3.2% |
+| 2 Detect (FAST + Harris + NMS + top-K, all levels) * | 1.16 | 1.16 | 21.1% |
+| D Download data for the CPU stages * | 0.02 | 0.02 | 0.4% |
+| 3 Describe (orientation + rotated BRIEF) * | 0.23 | 0.23 | 4.1% |
+| 4 Match (Hamming, ratio test, cross-check) * | 0.17 | 0.17 | 3.1% |
+| 5 RANSAC homography * | 0.08 | 0.08 | 1.4% |
+| 6a Warp setup (camera, canvas, tables) | 0.01 | 0.01 | 0.1% |
+| 6b Warp + blend * | 1.67 | 1.66 | 30.2% |
+| P Download panorama | 0.01 | 0.01 | 0.1% |
+| F Free device memory * | 0.01 | 0.01 | 0.1% |
+* uses the GPU; wall time, device synchronized at both ends
+
+| Stage | Wall (ms) | GPU events (ms) | Kernels (ms) | Copies (ms) | Alloc + free (ms) | Other (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| U | 1.996 | 0.023 | 0.017 | 2.004 | 0.001 | -0.026 |
+| 1 | 0.177 | 0.166 | 0.267 | 0.000 | 0.000 | -0.089 |
+| 2 | 1.164 | 1.153 | 1.190 | 0.000 | 0.000 | -0.026 |
+| D | 0.020 | 0.014 | 0.000 | 0.018 | 0.000 | 0.002 |
+| 3 | 0.228 | 0.217 | 0.221 | 0.000 | 0.000 | 0.007 |
+| 4 | 0.172 | 0.167 | 0.167 | 0.000 | 0.000 | 0.005 |
+| 5 | 0.078 | 0.067 | 0.042 | 0.000 | 0.000 | 0.036 |
+| 6a | 0.007 | 0.002 | 0.000 | 0.000 | 0.000 | 0.007 |
+| 6b | 1.669 | 0.188 | 0.195 | 1.624 | 0.000 | -0.149 |
+| P | 0.008 | 0.002 | 0.000 | 0.000 | 0.000 | 0.008 |
+| F | 0.007 | 0.002 | 0.000 | 0.000 | 0.001 | 0.006 |
+
+End to end, no probes: avg 4.61 ms, min 4.60 ms (stages above add up to 5.53 ms)
+Kernels 2.10 ms in 32 launches; copies 3.64 ms, 23.1 MB in 7; alloc + free 0.00 ms, 15 buffers
+Event overhead: 4.10 us per launch, 0.13 ms of the kernel time above
+Peak device memory in use: 41.2 MB
+
+| Operation | Kind | Stage | Calls | Total (ms) | Each (us) |
+|---|---|---|---:|---:|---:|
+| input_image | copy | U | 2 | 2.004 | 1001.8 |
+| panorama | copy | 6b | 4 | 1.624 | 405.9 |
+| harris_nms | kernel | 2 | 2 | 0.797 | 398.4 |
+| fast_corners | kernel | 2 | 2 | 0.291 | 145.4 |
+| describe | kernel | 3 | 2 | 0.221 | 110.6 |
+| warp_blend | kernel | 6b | 4 | 0.195 | 48.7 |
+| downscale | kernel | 1 | 14 | 0.190 | 13.6 |
+| select | kernel | 2 | 2 | 0.103 | 51.3 |
+| match | kernel | 4 | 1 | 0.085 | 84.9 |
+| nearest | kernel | 4 | 1 | 0.082 | 82.2 |
+| to_gray | kernel | 1 | 2 | 0.077 | 38.4 |
+| ransac | kernel | 5 | 1 | 0.042 | 41.6 |
+| ransac_result | copy | D | 1 | 0.018 | 17.9 |
+| state_clear | kernel | U | 1 | 0.017 | 17.4 |
+| pool_put_back | free | F | 15 | 0.001 | 0.1 |
+| pool_take | alloc | U | 10 | 0.001 | 0.1 |
+| pool_take | alloc | 4 | 3 | 0.000 | 0.1 |
+| pool_take | alloc | 6b | 1 | 0.000 | 0.1 |
+| pool_take | alloc | 5 | 1 | 0.000 | 0.1 |
+
+Copying the loaded images to page-locked memory: 6.86 ms, once, not in any time above
+
+## build/profile_gpu large img1 img2 --version 4 --runs 10
+V4 profile on Tesla T4: 3840x2160 pair -> 6014x2429, average of 10 runs per pass after 1 warm-up
+
+| Stage | Avg (ms) | Min (ms) | Share |
+|---|---:|---:|---:|
+| U Upload images * | 7.98 | 7.96 | 19.2% |
+| 1 Preprocess (gray + pyramid + blur, both images) * | 3.62 | 3.55 | 8.7% |
+| 2 Detect (FAST + Harris + NMS + top-K, all levels) * | 18.47 | 18.19 | 44.4% |
+| D Download data for the CPU stages * | 0.07 | 0.07 | 0.2% |
+| 3 Describe (orientation + rotated BRIEF) * | 0.51 | 0.49 | 1.2% |
+| 4 Match (Hamming, ratio test, cross-check) * | 0.45 | 0.44 | 1.1% |
+| 5 RANSAC homography | 2.99 | 2.98 | 7.2% |
+| 6a Warp setup (camera, canvas, tables) | 0.01 | 0.01 | 0.0% |
+| 6b Warp + blend * | 0.89 | 0.88 | 2.1% |
+| P Download panorama * | 6.66 | 6.65 | 16.0% |
+| F Free device memory * | 0.01 | 0.01 | 0.0% |
+* uses the GPU; wall time, device synchronized at both ends
+
+| Stage | Wall (ms) | GPU events (ms) | Kernels (ms) | Copies (ms) | Alloc + free (ms) | Other (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| U | 7.978 | 0.062 | 0.000 | 8.053 | 0.000 | -0.075 |
+| 1 | 3.618 | 3.612 | 3.950 | 0.000 | 0.002 | -0.335 |
+| 2 | 18.473 | 18.467 | 18.675 | 0.011 | 0.003 | -0.216 |
+| D | 0.072 | 0.067 | 0.000 | 0.074 | 0.000 | -0.002 |
+| 3 | 0.505 | 0.499 | 0.503 | 0.000 | 0.001 | 0.002 |
+| 4 | 0.450 | 0.444 | 0.450 | 0.000 | 0.001 | -0.001 |
+| 5 | 2.985 | 2.980 | 0.000 | 0.000 | 0.000 | 2.985 |
+| 6a | 0.007 | 0.002 | 0.000 | 0.000 | 0.000 | 0.007 |
+| 6b | 0.892 | 0.886 | 0.886 | 0.000 | 0.000 | 0.006 |
+| P | 6.662 | 6.656 | 0.000 | 6.645 | 0.000 | 0.017 |
+| F | 0.008 | 0.003 | 0.000 | 0.000 | 0.004 | 0.005 |
+
+End to end, no probes: avg 39.86 ms, min 39.28 ms (stages above add up to 41.65 ms)
+Kernels 24.46 ms in 215 launches; copies 14.78 ms, 93.7 MB in 10; alloc + free 0.01 ms, 65 buffers
+Event overhead: 4.10 us per launch, 0.88 ms of the kernel time above
+Peak device memory in use: 377.1 MB
+
+| Operation | Kind | Stage | Calls | Total (ms) | Each (us) |
+|---|---|---|---:|---:|---:|
+| input_image | copy | U | 2 | 7.977 | 3988.5 |
+| panorama | copy | P | 1 | 6.645 | 6645.0 |
+| harris_scores | kernel | 2 | 16 | 5.966 | 372.9 |
+| local_maxima | kernel | 2 | 16 | 4.521 | 282.6 |
+| fast_corners | kernel | 2 | 16 | 2.889 | 180.5 |
+| candidate_scan | kernel | 2 | 16 | 2.647 | 165.5 |
+| blur_vertical | kernel | 1 | 16 | 1.473 | 92.1 |
+| blur_horizontal | kernel | 1 | 16 | 1.470 | 91.9 |
+| sort_pass | kernel | 2 | 54 | 1.446 | 26.8 |
+| gather_candidates | kernel | 2 | 16 | 1.096 | 68.5 |
+| warp_blend | kernel | 6b | 1 | 0.698 | 698.2 |
+| downscale | kernel | 1 | 14 | 0.688 | 49.2 |
+| nearest_neighbors | kernel | 4 | 2 | 0.435 | 217.5 |
+| to_gray | kernel | 1 | 2 | 0.318 | 159.2 |
+| orientation_bins | kernel | 3 | 2 | 0.317 | 158.4 |
+| canvas_clear | kernel | 6b | 1 | 0.187 | 187.4 |
+| describe | kernel | 3 | 2 | 0.186 | 92.9 |
+| tables | copy | U | 2 | 0.076 | 37.9 |
+| keypoints | copy | D | 2 | 0.055 | 27.6 |
+| scan_clear | kernel | 2 | 16 | 0.047 | 2.9 |
+| sort_pack | kernel | 2 | 1 | 0.045 | 44.5 |
+| candidate_count | copy | 2 | 1 | 0.011 | 11.3 |
+| sort_clear | kernel | 2 | 2 | 0.010 | 4.9 |
+| matches | copy | D | 1 | 0.010 | 9.8 |
+| match_count | copy | D | 1 | 0.009 | 9.4 |
+| match_scan | kernel | 4 | 1 | 0.006 | 5.7 |
+| take_strongest | kernel | 2 | 1 | 0.004 | 4.3 |
+| stats_clear | kernel | 2 | 1 | 0.004 | 3.9 |
+| pool_put_back | free | F | 43 | 0.004 | 0.1 |
+| match_flags | kernel | 4 | 1 | 0.004 | 3.7 |
+| gather_matches | kernel | 4 | 1 | 0.004 | 3.6 |
+| scan_clear | kernel | 4 | 1 | 0.002 | 2.4 |
+| pool_take | alloc | 1 | 34 | 0.002 | 0.1 |
+| pool_put_back | free | 2 | 14 | 0.002 | 0.1 |
+| pool_take | alloc | 2 | 16 | 0.001 | 0.1 |
+| pool_take | alloc | 4 | 6 | 0.000 | 0.1 |
+| pool_take | alloc | U | 4 | 0.000 | 0.1 |
+| pool_put_back | free | 4 | 4 | 0.000 | 0.1 |
+| pool_take | alloc | 3 | 4 | 0.000 | 0.1 |
+| pool_put_back | free | 1 | 2 | 0.000 | 0.1 |
+| pool_put_back | free | 3 | 2 | 0.000 | 0.1 |
+| pool_take | alloc | 6b | 1 | 0.000 | 0.2 |
+
+Copying the loaded images to page-locked memory: 21.07 ms, once, not in any time above
+
+## build/profile_gpu large img1 img2 --version 5 --runs 10
+V5 profile on Tesla T4: 3840x2160 pair -> 6014x2429, average of 10 runs per pass after 1 warm-up
+
+| Stage | Avg (ms) | Min (ms) | Share |
+|---|---:|---:|---:|
+| U Upload images * | 7.96 | 7.95 | 39.8% |
+| 1 Preprocess (gray + pyramid + blur, both images) * | 0.59 | 0.59 | 3.0% |
+| 2 Detect (FAST + Harris + NMS + top-K, all levels) * | 4.09 | 4.03 | 20.5% |
+| D Download data for the CPU stages * | 0.02 | 0.02 | 0.1% |
+| 3 Describe (orientation + rotated BRIEF) * | 0.24 | 0.24 | 1.2% |
+| 4 Match (Hamming, ratio test, cross-check) * | 0.17 | 0.17 | 0.9% |
+| 5 RANSAC homography * | 0.07 | 0.07 | 0.3% |
+| 6a Warp setup (camera, canvas, tables) | 0.01 | 0.01 | 0.0% |
+| 6b Warp + blend * | 6.82 | 6.81 | 34.1% |
+| P Download panorama | 0.01 | 0.01 | 0.0% |
+| F Free device memory * | 0.01 | 0.01 | 0.0% |
+* uses the GPU; wall time, device synchronized at both ends
+
+| Stage | Wall (ms) | GPU events (ms) | Kernels (ms) | Copies (ms) | Alloc + free (ms) | Other (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| U | 7.955 | 0.023 | 0.018 | 7.979 | 0.001 | -0.042 |
+| 1 | 0.594 | 0.582 | 0.686 | 0.000 | 0.000 | -0.092 |
+| 2 | 4.090 | 4.078 | 4.068 | 0.000 | 0.000 | 0.021 |
+| D | 0.021 | 0.015 | 0.000 | 0.018 | 0.000 | 0.003 |
+| 3 | 0.240 | 0.229 | 0.238 | 0.000 | 0.000 | 0.002 |
+| 4 | 0.172 | 0.167 | 0.166 | 0.000 | 0.000 | 0.006 |
+| 5 | 0.067 | 0.056 | 0.038 | 0.000 | 0.000 | 0.029 |
+| 6a | 0.007 | 0.002 | 0.000 | 0.000 | 0.000 | 0.007 |
+| 6b | 6.815 | 0.719 | 0.722 | 6.658 | 0.000 | -0.565 |
+| P | 0.008 | 0.003 | 0.000 | 0.000 | 0.000 | 0.008 |
+| F | 0.007 | 0.002 | 0.000 | 0.000 | 0.001 | 0.006 |
+
+End to end, no probes: avg 17.18 ms, min 17.15 ms (stages above add up to 19.98 ms)
+Kernels 5.94 ms in 32 launches; copies 14.65 ms, 93.6 MB in 7; alloc + free 0.00 ms, 15 buffers
+Event overhead: 4.10 us per launch, 0.13 ms of the kernel time above
+Peak device memory in use: 164.8 MB
+
+| Operation | Kind | Stage | Calls | Total (ms) | Each (us) |
+|---|---|---|---:|---:|---:|
+| input_image | copy | U | 2 | 7.979 | 3989.6 |
+| panorama | copy | 6b | 4 | 6.658 | 1664.6 |
+| harris_nms | kernel | 2 | 2 | 2.797 | 1398.3 |
+| fast_corners | kernel | 2 | 2 | 1.131 | 565.4 |
+| warp_blend | kernel | 6b | 4 | 0.722 | 180.6 |
+| downscale | kernel | 1 | 14 | 0.425 | 30.3 |
+| to_gray | kernel | 1 | 2 | 0.261 | 130.5 |
+| describe | kernel | 3 | 2 | 0.238 | 118.9 |
+| select | kernel | 2 | 2 | 0.141 | 70.4 |
+| match | kernel | 4 | 1 | 0.084 | 84.5 |
+| nearest | kernel | 4 | 1 | 0.082 | 81.9 |
+| ransac | kernel | 5 | 1 | 0.038 | 38.1 |
+| state_clear | kernel | U | 1 | 0.018 | 17.7 |
+| ransac_result | copy | D | 1 | 0.018 | 17.6 |
+| pool_put_back | free | F | 15 | 0.001 | 0.1 |
+| pool_take | alloc | U | 10 | 0.001 | 0.1 |
+| pool_take | alloc | 4 | 3 | 0.000 | 0.1 |
+| pool_take | alloc | 6b | 1 | 0.000 | 0.1 |
+| pool_take | alloc | 5 | 1 | 0.000 | 0.1 |
+
+Copying the loaded images to page-locked memory: 21.08 ms, once, not in any time above
+
+## registers, stack and shared memory per V5 kernel (cuobjdump -res-usage build/v5.o)
+warp_kernel REG:42 STACK:0 SHARED:0
+warp_kernel REG:42 STACK:0 SHARED:0
+ransac_kernel REG:46 STACK:288 SHARED:34369
+match_kernel REG:40 STACK:16 SHARED:40920
+nearest_kernel REG:58 STACK:0 SHARED:4096
+describe_kernel REG:32 STACK:0 SHARED:3984
+select_kernel REG:43 STACK:8 SHARED:38036
+detect_kernel REG:64 STACK:0 SHARED:16048
+fast_kernel REG:128 STACK:0 SHARED:0
+downscale_kernel REG:26 STACK:0 SHARED:0
+gray_kernel REG:20 STACK:0 SHARED:0
