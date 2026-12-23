@@ -140,6 +140,12 @@ const FORMATS = [
   { value: "webp", label: "WebP", mime: "image/webp", quality: 0.92 },
 ];
 const EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+// What to do with the canvas's empty edges.
+const EDGES = [
+  { value: "whole", label: "Whole" },
+  { value: "crop", label: "Crop" },
+  { value: "fill", label: "Fill" },
+];
 
 const icon = (name) =>
   `<svg class="pano-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -198,7 +204,8 @@ export async function mountPanoramaDemo(root, options = {}) {
     matchCaption: $(".pano-match-caption"),
     swap: $(".pano-swap"),
     exportBox: $(".pano-export"),
-    trim: $(".pano-trim input"),
+    edges: root.querySelectorAll(`input[name="${id}-edges"]`),
+    fill: $(".pano-fill"),
     trimBox: $(".pano-trim-box"),
     formats: root.querySelectorAll(`input[name="${id}-format"]`),
     download: $(".pano-download"),
@@ -230,6 +237,9 @@ export async function mountPanoramaDemo(root, options = {}) {
     plan: [],
     swapped: false,
     trim: null,
+    // The panorama warped to fill its rectangle: a promise, made when first asked for.
+    fill: null,
+    labels: false,
     caption: "",
   };
 
@@ -300,7 +310,7 @@ export async function mountPanoramaDemo(root, options = {}) {
   });
   ui.download.addEventListener("click", download);
   ui.swap.addEventListener("click", swapPhotos);
-  ui.trim.addEventListener("change", showTrim);
+  ui.edges.forEach((input) => input.addEventListener("change", showEdges));
   ui.formats.forEach((input) => input.addEventListener("change", () => (ui.downloadLabel.textContent = `Download ${format().label}`)));
   ui.form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -705,10 +715,10 @@ export async function mountPanoramaDemo(root, options = {}) {
       };
     }
     const job = ++uid;
-    const images = message.images ?? [message.a, message.b];
+    const transfer = message.rectangle ? [message.rectangle.rgb.buffer] : (message.images ?? [message.a, message.b]).map((img) => img.rgba.buffer);
     return new Promise((resolve, reject) => {
       state.pending.set(job, { resolve, reject });
-      state.worker.postMessage({ id: job, wasmUrl: String(opt.wasmUrl), ...message }, images.map((img) => img.rgba.buffer));
+      state.worker.postMessage({ id: job, wasmUrl: String(opt.wasmUrl), ...message }, transfer);
     });
   }
 
@@ -923,7 +933,11 @@ export async function mountPanoramaDemo(root, options = {}) {
     ui.tablist.hidden = true;
     ui.exportBox.hidden = true;
     ui.trimBox.hidden = true;
+    ui.fill.hidden = true;
+    ui.print.hidden = false;
+    ui.bands.hidden = false;
     state.trim = null;
+    state.fill = null;
     state.caption = "";
     ui.caption.textContent = "";
     ui.verifySection.hidden = true;
@@ -958,7 +972,8 @@ export async function mountPanoramaDemo(root, options = {}) {
       .join("");
     ui.printWrap.classList.remove("is-seamless");
     ui.printWrap.hidden = false;
-    ui.labels.hidden = versions.length < 2;
+    state.labels = versions.length > 1;
+    ui.labels.hidden = !state.labels;
     ui.tablist.hidden = false;
     const photos = state.many ? v0.pairs.length + 1 : 2;
     const how = state.many ? `${photos} photos on one cylinder` : `${v0.projection} projection`;
@@ -1007,7 +1022,7 @@ export async function mountPanoramaDemo(root, options = {}) {
     const seamless = state.plan.every((v) => state.rows[v].state === "done");
     if (seamless && state.plan.length > 1) setTimeout(() => ui.printWrap.classList.add("is-seamless"), reducedMotion() ? 0 : 700);
     ui.exportBox.hidden = false;
-    showTrim();
+    showEdges();
   }
 
   const format = () => FORMATS.find((f) => f.value === [...ui.formats].find((i) => i.checked)?.value) ?? FORMATS[0];
@@ -1020,42 +1035,80 @@ export async function mountPanoramaDemo(root, options = {}) {
     return r.width && r.height ? r : { x: 0, y: 0, width: p.width, height: p.height };
   }
 
-  // The trim on the print, and its size in the caption.
-  function showTrim() {
-    const p = state.v0?.panorama;
+  const edges = () => [...ui.edges].find((i) => i.checked)?.value ?? "whole";
+
+  // An RGB image on a canvas.
+  function rgbCanvas(width, height, rgb, canvas = document.createElement("canvas")) {
+    canvas.width = width;
+    canvas.height = height;
+    const image = new ImageData(width, height);
+    for (let i = 0, j = 0; i < width * height; ++i, j += 3) {
+      image.data[i * 4] = rgb[j];
+      image.data[i * 4 + 1] = rgb[j + 1];
+      image.data[i * 4 + 2] = rgb[j + 2];
+      image.data[i * 4 + 3] = 255;
+    }
+    canvas.getContext("2d").putImageData(image, 0, 0);
+    return canvas;
+  }
+
+  // The empty edges as chosen: the whole canvas, the crop marked on the print,
+  // or the panorama warped to fill its rectangle (src/rectangle.cpp, in the
+  // worker), shown in place of the print. The caption says which.
+  async function showEdges() {
+    const v0 = state.v0;
+    const p = v0?.panorama;
     if (!p || ui.exportBox.hidden) return;
-    if (ui.trim.checked && !state.trim) state.trim = coveredRect(p);
-    const r = ui.trim.checked ? state.trim : null;
+    const mode = edges();
+    if (mode === "crop" && !state.trim) state.trim = coveredRect(p);
+    const r = mode === "crop" ? state.trim : null;
     ui.trimBox.hidden = !r;
     if (r) {
       const pct = (v, of) => `${((100 * v) / of).toFixed(4)}%`;
       Object.assign(ui.trimBox.style, { left: pct(r.x, p.width), top: pct(r.y, p.height), width: pct(r.width, p.width), height: pct(r.height, p.height) });
     }
-    ui.caption.textContent = r ? `${state.caption} Trimmed to ${r.width} × ${r.height} px.` : state.caption;
+    let fill = null;
+    if (mode === "fill") {
+      if (!state.fill) {
+        ui.caption.textContent = `${state.caption} Warping the photos to fill the rectangle…`;
+        state.fill = askWorker({ rectangle: { width: p.width, height: p.height, rgb: p.rgb.slice() } }).catch((e) => ({ error: e.message }));
+      }
+      fill = await state.fill;
+      if (state.v0 !== v0 || edges() !== "fill") return; // another run or another choice since
+      if (!fill?.rgb) {
+        ui.caption.textContent = `${state.caption} This panorama can't be warped to fill its rectangle${fill?.error ? `: ${fill.error}` : ""}.`;
+        return;
+      }
+      if (!fill.drawn) {
+        rgbCanvas(fill.width, fill.height, fill.rgb, ui.fill);
+        ui.fill.setAttribute("aria-label", `The panorama warped to fill a rectangle of ${fill.width} by ${fill.height} pixels.`);
+        fill.drawn = true;
+      }
+    }
+    ui.fill.hidden = !fill;
+    ui.print.hidden = ui.bands.hidden = !!fill;
+    ui.labels.hidden = !!fill || !state.labels;
+    ui.caption.textContent = fill
+      ? `Warped to fill ${fill.width} × ${fill.height} px, after He, Chang and Sun (2013): nothing is cut off and nothing is invented, so shapes near the edges stretch a little.`
+      : r
+        ? `${state.caption} Cropped to ${r.width} × ${r.height} px.`
+        : state.caption;
   }
 
-  // The panorama in the chosen format, trimmed or whole: the print when every
-  // band is identical, else V0's.
+  // The panorama in the chosen format, with its edges as chosen: from the print
+  // when every band is identical, else from V0's.
   function download() {
     const p = state.v0?.panorama;
     if (!p) return;
+    const mode = edges();
     const seamless = state.plan.every((v) => state.rows[v].state === "done");
-    let canvas = ui.print;
-    if (!seamless) {
-      canvas = document.createElement("canvas");
-      canvas.width = p.width;
-      canvas.height = p.height;
-      const image = new ImageData(p.width, p.height);
-      for (let i = 0, j = 0; i < p.width * p.height; ++i, j += 3) {
-        image.data[i * 4] = p.rgb[j];
-        image.data[i * 4 + 1] = p.rgb[j + 1];
-        image.data[i * 4 + 2] = p.rgb[j + 2];
-        image.data[i * 4 + 3] = 255;
-      }
-      canvas.getContext("2d").putImageData(image, 0, 0);
+    let canvas = seamless ? ui.print : rgbCanvas(p.width, p.height, p.rgb);
+    if (mode === "fill") {
+      if (ui.fill.hidden) return; // still warping
+      canvas = ui.fill;
     }
-    const r = ui.trim.checked && state.trim ? state.trim : { x: 0, y: 0, width: p.width, height: p.height };
-    if (r.width !== p.width || r.height !== p.height) {
+    const r = mode === "crop" && state.trim ? state.trim : { x: 0, y: 0, width: canvas.width, height: canvas.height };
+    if (r.width !== canvas.width || r.height !== canvas.height) {
       const whole = canvas;
       canvas = document.createElement("canvas");
       canvas.width = r.width;
@@ -1370,13 +1423,17 @@ function template(id, opt) {
               <canvas class="pano-print" role="img"></canvas>
               <div class="pano-bands" aria-hidden="true"></div>
               <div class="pano-trim-box" aria-hidden="true" hidden></div>
+              <canvas class="pano-fill" role="img" hidden></canvas>
             </div>
             <ol class="pano-band-labels" aria-label="Which version made each band" hidden></ol>
           </div>
         </div>
         <figcaption class="pano-figcaption"><span class="pano-caption"></span>
           <span class="pano-export" hidden>
-            <label class="pano-trim"><input type="checkbox">Trim the empty edges</label>
+            <span class="pano-edges"><span class="pano-edges-label" aria-hidden="true">Edges</span>
+              <fieldset class="pano-formats"><legend class="pano-sr">Empty edges</legend>
+                ${EDGES.map((e, k) => `<label class="pano-format"><input type="radio" name="${id}-edges" value="${e.value}" ${k ? "" : "checked"}><span>${e.label}</span></label>`).join("")}
+              </fieldset></span>
             <fieldset class="pano-formats"><legend class="pano-sr">File format</legend>
               ${FORMATS.map((f, k) => `<label class="pano-format"><input type="radio" name="${id}-format" value="${f.value}" ${k ? "" : "checked"}><span>${f.label}</span></label>`).join("")}
             </fieldset>

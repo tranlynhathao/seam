@@ -773,6 +773,7 @@
 }
 
 .pano .pano-print,
+.pano .pano-fill,
 .pano .pano-matches {
   display: block;
   width: 100%;
@@ -907,21 +908,15 @@
   align-items: center;
 }
 
-.pano .pano-trim {
+/* Edges: whole canvas, crop or fill, a segmented row like the file format. */
+.pano .pano-edges {
   display: inline-flex;
   gap: 0.5rem;
   align-items: center;
-  min-height: 2.75rem;
-  color: var(--pano-text);
-  cursor: pointer;
 }
 
-.pano .pano-trim input {
-  width: 1.125rem;
-  height: 1.125rem;
-  margin: 0;
-  accent-color: var(--pano-action);
-  cursor: inherit;
+.pano .pano-edges-label {
+  color: var(--pano-muted);
 }
 
 /* File format: a small segmented row, like the size and version rows. */

@@ -6,7 +6,10 @@
 //   - None.
 
 // Messages in: { id, wasmUrl, a, b } with a and b { width, height, rgba }, or
-// { id, wasmUrl, images } with three images or more, left to right.
+// { id, wasmUrl, images } with three images or more, left to right, or
+// { id, wasmUrl, rectangle: { width, height, rgb } }, a panorama to warp onto
+// its bounding rectangle (src/rectangle.cpp), which answers with the warped
+// { width, height, rgb, report }, or null.
 // Messages out: { id, result } or { id, error }. The result holds V0's stage
 // times, its keypoints, descriptors, matches and homography (with more images:
 // every neighbour pair's correspondences and homography, and the cameras,
@@ -48,6 +51,12 @@ self.onmessage = async ({ data }) => {
   const { id, wasmUrl, a, b } = data;
   try {
     const s = await ready(wasmUrl);
+    if (data.rectangle) {
+      const { width, height, rgb } = data.rectangle;
+      const result = s.rectangle(rgb, width, height);
+      self.postMessage({ id, result }, result ? [result.rgb.buffer] : []);
+      return;
+    }
     if (data.images) {
       const result = runMany(s, data.images);
       const transfer = [result.panorama?.rgb.buffer].filter(Boolean);
