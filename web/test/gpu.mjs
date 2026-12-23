@@ -238,5 +238,7 @@ for (const { name, a: pathA, b: pathB } of pairs) {
 }
 ports.destroy();
 gpuStitcher.destroy();
-device.destroy();
+// Dawn's instance must outlive the device: a suspended module keeps only the
+// variables it reads later, so it is read here.
+if (gpu) device.destroy();
 process.exit(ok ? 0 : 1);
