@@ -536,3 +536,205 @@ WEB_EXPORT auto st_compare(const uint8_t *rgba, const uint8_t *rgb, uint32_t pix
   out[1] = largest;
   out[2] = differing_pixels;
 }
+
+// ---- More than two images ------------------------------------------------------------
+//
+// V0 on n >= 3 images (st_many_v0_run), and the CPU steps of V5 on them: the
+// refit of each neighbour pair's best hypothesis (st_many_gpu_pair), then the
+// cameras, the canvas and the gains (st_many_gpu_solve). Both keep what the page
+// compares, read with the st_many_* accessors: `which` is 0 for V0, 1 for V5.
+
+namespace {
+
+// A neighbour pair: its correspondences in match order, the homography and
+// its inliers.
+struct ManyPair {
+  std::unique_ptr<CorrespondenceList> correspondences;
+  std::optional<RansacResult> homography;
+  std::unique_ptr<CorrespondenceList> inliers;
+};
+
+// What the GPU needs to draw the panorama: the canvas, and per image its
+// MosaicMapping matrix (panorama ray -> homogeneous pixel) and gain.
+struct ManyCanvas {
+  int32_t x0;
+  int32_t y0;
+  uint32_t width;
+  uint32_t height;
+  float f;
+  uint32_t images;
+};
+
+struct ManyView {
+  float m[9];
+  float gain;
+};
+
+struct ManyState {
+  std::vector<ManyPair> pairs;
+  std::optional<Rig> rig;
+  std::optional<Mosaic> mosaic;
+  std::optional<OwnedImage> panorama;  // V0 only
+  ManyCanvas canvas;
+  std::vector<ManyView> views;
+  double ms[kStageCount];
+};
+
+auto g_many = std::array<ManyState, 2>{};
+
+// The cameras, canvas and gains of the pairs in s; true if they make a panorama.
+auto solve_many(ManyState &s, std::span<const ImageView> images, uint32_t stride) -> bool {
+  auto pairs = std::vector<PairAlignment>{};
+  for (const auto &p : s.pairs) {
+    if (!p.homography) return false;
+    pairs.push_back(PairAlignment{ .h = p.homography->h, .inliers = { p.inliers->data, p.inliers->len } });
+  }
+  s.rig = solve_rig(images, pairs);
+  if (!s.rig) return false;
+  s.mosaic = mosaic_mapping(images, *s.rig);
+  if (!s.mosaic) return false;
+  s.mosaic->gains = exposure_gains(images, s.mosaic->mapping, stride);
+  const auto &c = s.mosaic->mapping.canvas;
+  s.canvas = ManyCanvas{ .x0 = c.x0, .y0 = c.y0, .width = c.width, .height = c.height, .f = s.rig->f, .images = (uint32_t)images.size() };
+  s.views.clear();
+  for (auto k = uint32_t{ 0 }; k < images.size(); ++k) {
+    auto v = ManyView{};
+    std::copy(s.mosaic->to_pixel[k].begin(), s.mosaic->to_pixel[k].end(), v.m);
+    v.gain = s.mosaic->gains[k];
+    s.views.push_back(v);
+  }
+  return true;
+}
+
+auto views_of(const uint8_t *const *pixels, uint32_t n, uint32_t width, uint32_t height) -> std::vector<ImageView> {
+  auto images = std::vector<ImageView>{};
+  for (auto k = uint32_t{ 0 }; k < n; ++k) images.push_back(view_of((uint8_t *)pixels[k], width, height));
+  return images;
+}
+
+} // namespace
+
+// V0 on n >= 3 RGB images of one size, in order from left to right, as
+// stitch_v0_many, timed by stage (the stage's time summed over images or
+// pairs) and keeping what the page compares. Returns 1 when it made a
+// panorama, 0 otherwise.
+WEB_EXPORT auto st_many_v0_run(const uint8_t *const *rgb, uint32_t n, uint32_t width, uint32_t height) -> int32_t {
+  auto &s = g_many[0];
+  s = ManyState{};
+  auto *ms = s.ms;
+  const auto images = views_of(rgb, n, width, height);
+  auto keypoints = std::vector<std::unique_ptr<KeypointList>>{};
+  auto descriptors = std::vector<std::unique_ptr<DescriptorList>>{};
+  for (const auto &img : images) {
+    const auto pre = timed(ms, kPreprocess, [&] { return preprocess(img); });
+    keypoints.push_back(timed(ms, kDetect, [&] { return detect(pre); }));
+    descriptors.push_back(timed(ms, kDescribe, [&] { return describe(pre, *keypoints.back()); }));
+  }
+  for (auto i = uint32_t{ 0 }; i + 1 < n; ++i) {
+    auto pair = ManyPair{};
+    const auto matches = timed(ms, kMatch, [&] { return match(*descriptors[i], *descriptors[i + 1]); });
+    timed(ms, kRansac, [&] {
+      pair.correspondences = correspondences(*keypoints[i], *keypoints[i + 1], *matches);
+      pair.homography = ransac(*pair.correspondences);
+      if (pair.homography) pair.inliers = inliers_of(pair.homography->h, *pair.correspondences);
+      return 0;
+    });
+    s.pairs.push_back(std::move(pair));
+    if (!s.pairs.back().homography) return 0;
+  }
+  if (!timed(ms, kSetup, [&] { return solve_many(s, images, kChannels); })) return 0;
+  s.panorama = timed(ms, kWarp, [&] {
+    auto out = OwnedImage{
+        .width = s.canvas.width,
+        .height = s.canvas.height,
+        .buffer = std::make_unique<uint8_t[]>((uint64_t)s.canvas.width * s.canvas.height * kChannels),
+    };
+    for (auto cy = uint32_t{ 0 }; cy < s.canvas.height; ++cy)
+      for (auto cx = uint32_t{ 0 }; cx < s.canvas.width; ++cx)
+        blend_pixel_many(images.data(), n, s.mosaic->gains.data(), s.mosaic->mapping, cx, cy,
+                         &out.buffer[((uint64_t)cy * out.width + cx) * kChannels]);
+    return out;
+  });
+  return 1;
+}
+
+// V5's stage 5 end for neighbour pair i: finish_ransac on the result buffer
+// (as st_gpu_refine). Starts a new run when i is 0. Returns the inliers, 0
+// when the pair has no homography; *ms gets the time.
+WEB_EXPORT auto st_many_gpu_pair(uint32_t i, const uint32_t *result, double *ms) -> uint32_t {
+  auto &s = g_many[1];
+  if (i == 0) s = ManyState{};
+  const auto t = emscripten_get_now();
+  auto pair = ManyPair{ .correspondences = gpu_correspondences(result), .homography = {}, .inliers = {} };
+  if (pair.correspondences->len >= 4) {
+    auto best = RansacResult{ .h = Homography{}, .inliers = result[1] };
+    std::memcpy(best.h.m, result + 4, sizeof best.h.m);
+    pair.homography = finish_ransac(best, *pair.correspondences);
+    if (pair.homography) pair.inliers = inliers_of(pair.homography->h, *pair.correspondences);
+  }
+  const auto inliers = pair.homography ? pair.homography->inliers : 0;
+  if (s.pairs.size() <= i) s.pairs.resize(i + 1);
+  s.pairs[i] = std::move(pair);
+  *ms = emscripten_get_now() - t;
+  return inliers;
+}
+
+// V5's cameras, canvas and gains from the pairs above, on the n RGBA images.
+// Returns 1 when they make a panorama; *ms gets the time.
+WEB_EXPORT auto st_many_gpu_solve(const uint8_t *const *rgba, uint32_t n, uint32_t width, uint32_t height, double *ms)
+    -> int32_t {
+  auto &s = g_many[1];
+  const auto t = emscripten_get_now();
+  const auto ok = s.pairs.size() + 1 == n && solve_many(s, views_of(rgba, n, width, height), 4);
+  *ms = emscripten_get_now() - t;
+  return ok ? 1 : 0;
+}
+
+WEB_EXPORT auto st_many_ms() -> const double * { return g_many[0].ms; }
+
+// Neighbour pair i: its correspondences (*len of them), and in info the
+// homography's inliers (0 if none) then its 9 floats.
+WEB_EXPORT auto st_many_pair(uint32_t which, uint32_t i, uint32_t *len, uint32_t *info) -> const Correspondence * {
+  const auto &s = g_many[which];
+  *len = 0;
+  std::fill_n(info, 10, 0u);
+  if (i >= s.pairs.size() || !s.pairs[i].correspondences) return nullptr;
+  const auto &p = s.pairs[i];
+  *len = p.correspondences->len;
+  if (p.homography) {
+    info[0] = p.homography->inliers;
+    std::memcpy(info + 1, p.homography->h.m, sizeof p.homography->h.m);
+  }
+  return p.correspondences->data;
+}
+
+// The canvas (null if there is no panorama) and the views of its images.
+WEB_EXPORT auto st_many_canvas(uint32_t which) -> const ManyCanvas * {
+  return g_many[which].mosaic ? &g_many[which].canvas : nullptr;
+}
+
+WEB_EXPORT auto st_many_views(uint32_t which) -> const ManyView * { return g_many[which].views.data(); }
+
+// The rig: per image its rotation's 9 floats.
+WEB_EXPORT auto st_many_rotations(uint32_t which) -> const Mat3 * {
+  return g_many[which].rig ? g_many[which].rig->r.data() : nullptr;
+}
+
+// Per canvas column.
+WEB_EXPORT auto st_many_sin(uint32_t which) -> const float * {
+  return g_many[which].mosaic ? g_many[which].mosaic->sin_t.get() : nullptr;
+}
+WEB_EXPORT auto st_many_cos(uint32_t which) -> const float * {
+  return g_many[which].mosaic ? g_many[which].mosaic->cos_t.get() : nullptr;
+}
+
+// V0's panorama as RGB; its size goes to wh[0], wh[1].
+WEB_EXPORT auto st_many_panorama(uint32_t *wh) -> const uint8_t * {
+  const auto &p = g_many[0].panorama;
+  if (!p) return nullptr;
+  wh[0] = p->width;
+  wh[1] = p->height;
+  return p->buffer.get();
+}
+
+WEB_EXPORT auto st_many_release(uint32_t which) -> void { g_many[which] = ManyState{}; }

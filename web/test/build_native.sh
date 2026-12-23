@@ -1,7 +1,8 @@
 #!/bin/sh -e
 
 # Panorama stitcher, web version.
-# Builds the native V0 that writes the reference panoramas for web/test/v0.mjs.
+# Builds the native V0 that writes the reference panoramas for web/test/v0.mjs,
+# and the tool that makes the test sequences of web/test/many.mjs.
 #
 # Authors: Tran Ly Nhat Hao
 # Sources and references:
@@ -19,3 +20,4 @@ mkdir -p build generated
 $CXX $FLAGS -Isrc -o build/gen_brief_pattern tools/gen_brief_pattern.cpp
 build/gen_brief_pattern generated/brief_pattern.h
 $CXX $FLAGS -Isrc -Igenerated -isystem vendor -o build/stitch_v0 src/main.cpp src/v0.cpp
+$CXX $FLAGS -Isrc -Igenerated -isystem vendor -o build/make_views tools/make_views.cpp

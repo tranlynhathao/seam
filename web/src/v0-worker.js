@@ -5,10 +5,13 @@
 // Sources and references:
 //   - None.
 
-// Messages in: { id, wasmUrl, a, b } with a and b { width, height, rgba }.
+// Messages in: { id, wasmUrl, a, b } with a and b { width, height, rgba }, or
+// { id, wasmUrl, images } with three images or more, left to right.
 // Messages out: { id, result } or { id, error }. The result holds V0's stage
-// times, its keypoints, descriptors, matches and homography, and the panorama
-// as RGB, so the page can compare them with the GPU version's.
+// times, its keypoints, descriptors, matches and homography (with more images:
+// every neighbour pair's correspondences and homography, and the cameras,
+// canvas and gains), and the panorama as RGB, so the page can compare them with
+// the GPU version's.
 
 import { Stitch, compileStitch } from "./wasm.js";
 
@@ -21,10 +24,36 @@ async function ready(wasmUrl) {
 
 const copy = (list) => ({ len: list.len, bytes: list.bytes });
 
+// Three images or more.
+function runMany(s, list) {
+  const images = list.map((img) => s.fromRgba(img.rgba, img.width, img.height));
+  const run = s.runManyV0(images);
+  const pairs = [];
+  for (let i = 0; i + 1 < images.length; ++i) {
+    const p = s.pair(0, i);
+    pairs.push(p);
+    if (!p.inliers) break; // V0 stops at the first pair without a homography
+  }
+  const result = { ms: run.ms, total: run.total, pairs, mosaic: s.mosaic(0), panorama: null };
+  if (run.panorama) {
+    const { width, height, rgb } = run.panorama;
+    result.panorama = { width, height, rgb: s.u8(rgb, width * height * 3).slice() };
+  }
+  s.releaseMany(0);
+  for (const img of images) s.free(img.rgb);
+  return result;
+}
+
 self.onmessage = async ({ data }) => {
   const { id, wasmUrl, a, b } = data;
   try {
     const s = await ready(wasmUrl);
+    if (data.images) {
+      const result = runMany(s, data.images);
+      const transfer = [result.panorama?.rgb.buffer].filter(Boolean);
+      self.postMessage({ id, result }, transfer);
+      return;
+    }
     const images = [a, b].map((img) => s.fromRgba(img.rgba, img.width, img.height));
     const run = s.runV0(images[0], images[1]);
     const result = {

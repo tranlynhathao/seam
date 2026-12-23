@@ -26,6 +26,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 
 // All images are interleaved RGB, 8 bits per channel.
 inline constexpr auto kChannels = uint32_t{3};
@@ -260,6 +261,41 @@ inline constexpr auto kBorderSampleStep = uint32_t{16};
 // (a wrong or extreme H).
 inline constexpr auto kMaxCanvasScale = 4.0f;
 
+// ---- More than two images (src/mosaic.h) ------------------------------------
+// Two images are stitched as above. With more, every pair of neighbours (in the
+// order given, left to right) is matched as a pair, and their homographies give
+// a first guess of one focal length and each shot's rotation. Bundle adjustment
+// then refines all of them together on every pair's inliers, the panorama is
+// levelled, and each image is mapped onto one cylinder through its own camera.
+
+// Levenberg-Marquardt: at most this many accepted steps; the damping starts at
+// kBundleDamping times the diagonal and is divided or multiplied by
+// kBundleDampingStep after a step that lowers or doesn't lower the error. It
+// stops early once a step lowers the error by less than kBundleTolerance of it,
+// or the damping exceeds kBundleMaxDamping.
+inline constexpr auto kBundleIterations = uint32_t{100};
+inline constexpr auto kBundleDamping = 1e-3;
+inline constexpr auto kBundleDampingStep = 10.0;
+inline constexpr auto kBundleMaxDamping = 1e10;
+inline constexpr auto kBundleTolerance = 1e-10;
+
+// Levelling: the panorama's vertical axis is the direction the shots' x axes
+// are most perpendicular to (they sweep a horizontal plane). When the two
+// smallest spreads of those axes differ by less than this factor (shots too
+// few or too close together to tell), the shots' mean down vector is used.
+inline constexpr auto kLevelSeparation = 4.0;
+
+// Exposure: gains g_i minimise, over every overlapping pair, the difference of
+// their mean intensities (noise kGainNoise, in 8-bit levels) plus a pull of
+// each gain toward 1 (spread kGainPrior). Means are taken over canvas pixels
+// every kGainSampleStep px, each image read at its nearest pixel.
+inline constexpr auto kGainNoise = 10.0;
+inline constexpr auto kGainPrior = 0.1;
+inline constexpr auto kGainSampleStep = uint32_t{8};
+
+// A canvas larger than this times the images' total area is treated as failed.
+inline constexpr auto kMaxMosaicScale = 2.0f;
+
 // ---- Numerical tolerances (stages 5 and 6, single precision) ---------------
 
 // A projected point with w (or a ray with z) at or below this is behind the
@@ -346,3 +382,7 @@ struct Camera {
 // Empty when no panorama can be made: too few matches or inliers, or no usable
 // projection for the homography.
 using StitchFn = auto (*)(ImageView images[2]) -> std::optional<OwnedImage>;
+
+// Two or more images of one size, in order from left to right; two go through
+// the version's StitchFn. Empty when no panorama can be made.
+using MosaicFn = auto (*)(std::span<const ImageView> images) -> std::optional<OwnedImage>;

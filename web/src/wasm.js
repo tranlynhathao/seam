@@ -304,6 +304,104 @@ export class Stitch {
     return out;
   }
 
+  // ---- More than two images ----
+
+  /**
+   * V0 on three or more images ({ width, height, rgb }) of one size, left to
+   * right. The results stay in the module until the next run or releaseMany(0).
+   */
+  runManyV0(images) {
+    const ptrs = this.put(new Uint32Array(images.map((img) => img.rgb)));
+    const ok = this.x.st_many_v0_run(ptrs, images.length, images[0].width, images[0].height) === 1;
+    this.free(ptrs);
+    const ms = Array.from(this.f64(this.x.st_many_ms(), STAGES.length));
+    const out = { ok, ms, total: ms.reduce((s, t) => s + t, 0), panorama: null };
+    if (ok) {
+      const rgb = this.x.st_many_panorama(this.scratch);
+      const [width, height] = this.u32(this.scratch, 2);
+      out.panorama = { width, height, rgb };
+    }
+    return out;
+  }
+
+  /**
+   * V5's end of stage 5 for neighbour pair i: the refit of the best hypothesis
+   * in its result buffer (Uint32Array). Pair 0 starts a new run.
+   */
+  refinePair(i, result) {
+    const ptr = this.put(result);
+    const msPtr = this.alloc(8);
+    const inliers = this.x.st_many_gpu_pair(i, ptr, msPtr);
+    const ms = this.f64(msPtr, 1)[0];
+    this.free(ptr);
+    this.free(msPtr);
+    return { inliers, ms };
+  }
+
+  /**
+   * V5's cameras, canvas and gains from the pairs refitted above, on its RGBA
+   * images ({ width, height, rgba }). Returns the mosaic, or null.
+   */
+  solveMany(images) {
+    const ptrs = images.map((img) => this.put(img.rgba.subarray(0, img.width * img.height * 4)));
+    const list = this.put(new Uint32Array(ptrs));
+    const msPtr = this.alloc(8);
+    const ok = this.x.st_many_gpu_solve(list, images.length, images[0].width, images[0].height, msPtr) === 1;
+    const ms = this.f64(msPtr, 1)[0];
+    for (const p of [...ptrs, list, msPtr]) this.free(p);
+    return { ms, mosaic: ok ? this.mosaic(1) : null };
+  }
+
+  /**
+   * Neighbour pair i of the last many-image run: its correspondences (16-byte
+   * records: a's x, y, b's x, y), and its homography's inliers and 9 floats.
+   * `which` is 0 for V0, 1 for V5.
+   */
+  pair(which, i) {
+    const info = this.alloc(40);
+    const ptr = this.x.st_many_pair(which, i, this.scratch, info);
+    const len = this.u32(this.scratch, 1)[0];
+    const words = this.u32(info, 10).slice();
+    this.free(info);
+    return {
+      len,
+      bytes: ptr ? this.u8(ptr, len * 16).slice() : new Uint8Array(0),
+      inliers: words[0],
+      h: words[0] ? Array.from(new Float32Array(words.buffer, 4, 9)) : null,
+    };
+  }
+
+  /**
+   * The canvas, cameras and gains of the last many-image run, or null:
+   * canvas { x0, y0, width, height, f, images }, views (10 floats per image:
+   * MosaicMapping's matrix, then the gain), rotations (9 floats per image) and
+   * the columns' sin and cos.
+   */
+  mosaic(which) {
+    const c = this.x.st_many_canvas(which);
+    if (!c) return null;
+    const view = new DataView(this.memory.buffer, c, 24);
+    const canvas = {
+      x0: view.getInt32(0, true),
+      y0: view.getInt32(4, true),
+      width: view.getUint32(8, true),
+      height: view.getUint32(12, true),
+      f: view.getFloat32(16, true),
+      images: view.getUint32(20, true),
+    };
+    return {
+      canvas,
+      views: this.f32(this.x.st_many_views(which), canvas.images * 10).slice(),
+      rotations: this.f32(this.x.st_many_rotations(which), canvas.images * 9).slice(),
+      sin: this.f32(this.x.st_many_sin(which), canvas.width).slice(),
+      cos: this.f32(this.x.st_many_cos(which), canvas.width).slice(),
+    };
+  }
+
+  releaseMany(which) {
+    this.x.st_many_release(which);
+  }
+
   /** How the GPU's panorama (RGBA bytes) differs from V0's (a pointer to RGB). */
   compare(rgba, rgb, pixels) {
     const ptr = this.put(rgba);

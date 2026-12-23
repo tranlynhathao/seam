@@ -1,8 +1,9 @@
 // Panorama stitcher, web version.
-// The demo: pick or upload two photos and stitch them with every version, V0 on
-// the CPU and V1 to V5 on the GPU. Each GPU version's results are checked
-// against V0's, byte for byte, and the panorama is shown as a test strip: one
-// band from each version's own output, side by side.
+// The demo: pick or upload photos and stitch them with every version, V0 on
+// the CPU and V1 to V5 on the GPU (three photos or more: V0 and V5, the
+// versions that stitch them). Each GPU version's results are checked against
+// V0's, byte for byte, and the panorama is shown as a test strip: one band from
+// each version's own output, side by side.
 //
 // Authors: Tran Ly Nhat Hao
 // Sources and references:
@@ -26,34 +27,48 @@ const here = (path) => new URL(path, import.meta.url).href;
 const DEFAULTS = {
   wasmUrl: here("../dist/stitch.wasm"),
   workerUrl: here("./v0-worker.js"),
-  // Folder of the sample photos: <samples>/{small,medium,large}/img1.jpg to img6.jpg,
+  // Folder of the sample photos: <samples>/{small,medium,large}/img1.jpg to img15.jpg,
   // 1280, 1920 and 3840 px wide. The page can set it with data-samples.
   samples: here("../../test-images/"),
-  // Folder of 320 px previews of the same photos: <thumbs>/img1.jpg to img6.jpg.
+  // Folder of 320 px previews of the same photos: <thumbs>/img1.jpg to img15.jpg.
   thumbs: here("../thumbs/"),
   repoUrl: "https://github.com/tranlynhathao/seam",
 };
 
+// Each scene's photos are <samples>/<size>/img<n>.jpg, left to right. Scenes of
+// three photos or more run on V0 and V5 only, like your own.
 const SCENES = [
   {
-    pair: 1,
+    photos: [1, 2],
     name: "St. Naum Beach",
     note: "Handheld; people moved between the shots",
     credit: ["Rašo", "CC BY-SA 3.0", "https://commons.wikimedia.org/wiki/File:St._Naum_Beach_1.JPG"],
   },
   {
-    pair: 3,
+    photos: [3, 4],
     name: "Québec City",
     note: "Telephoto, from across the river",
     credit: ["Wilfredor", "CC0 1.0 and CC BY-SA 3.0", "https://commons.wikimedia.org/wiki/File:Autumn_in_Quebec_City_(view_from_Levis,_panorama_set-DSC_0452).png"],
   },
   {
-    pair: 5,
+    photos: [5, 6],
     name: "Liverpool Road station",
     note: "Indoors, wide angle, strong perspective",
     credit: ["Vera de Kok", "CC BY-SA 3.0", "https://commons.wikimedia.org/wiki/File:Manchester_Liverpool_Road_railway_station_02.JPG"],
   },
-];
+  {
+    photos: [7, 8, 9, 3, 4],
+    name: "Old Québec, five photos",
+    note: "One sweep along the cliff; V0 and V5",
+    credit: ["Wilfredor", "CC0 1.0 and CC BY-SA 3.0", "https://commons.wikimedia.org/wiki/Category:Source_images_for_stitched_panoramic_photographs_of_Quebec"],
+  },
+  {
+    photos: [10, 11, 12, 13, 14, 15],
+    name: "Port of Québec, six photos",
+    note: "Grain elevators, low contrast; V0 and V5",
+    credit: ["Wilfredor", "CC0 1.0 and CC BY-SA 3.0", "https://commons.wikimedia.org/wiki/Category:Source_images_for_stitched_panoramic_photographs_of_Quebec"],
+  },
+].map((s) => ({ ...s, key: String(s.photos[0]) }));
 
 const SIZES = [
   { edge: 1280, folder: "small", label: "1280", note: "px" },
@@ -71,6 +86,11 @@ const VERSIONS = [
   { id: "v5", name: "V5", change: "Built for the browser: stages 1 to 5 in one GPU submission, two waits", origin: "New for the web" },
 ];
 const byId = Object.fromEntries(VERSIONS.map((v) => [v.id, v]));
+// The versions that stitch three photos or more.
+const MANY = ["v0", "v5"];
+// How many of your own photos one run takes. Each needs a slot in one GPU buffer,
+// and the canvas grows with them.
+const MAX_PHOTOS = 12;
 
 const STAGE_ROWS = [
   { key: "preprocess", label: "1\u00a0Preprocess", detail: "grayscale, 8-level pyramid, blur" },
@@ -81,6 +101,15 @@ const STAGE_ROWS = [
   { key: "setup", label: "6a\u00a0Set up", detail: "camera, cylinder, canvas" },
   { key: "warp", label: "6b\u00a0Warp and blend", detail: "bilinear sampling, feathering" },
 ];
+
+// Three photos or more: what changes in the stages. 1 to 3 run per photo, 4 and
+// 5 per pair of neighbours, then the cameras are solved together.
+const MANY_STAGE_DETAILS = {
+  match: { detail: "each photo with the next, both ways" },
+  ransac: { detail: "2000 four-point homographies per pair" },
+  setup: { detail: "cameras together (bundle adjustment), gains, canvas" },
+  warp: { detail: "bilinear sampling, every photo weighted" },
+};
 
 // The results each GPU version is checked on, in pipeline order.
 const CHECKS = [
@@ -99,6 +128,8 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   cross: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   swap: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+  up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
 };
 
 // Download formats. A browser that can't encode one gives PNG; the file is
@@ -147,11 +178,12 @@ export async function mountPanoramaDemo(root, options = {}) {
     status: $(".pano-status"),
     work: $(".pano-work"),
     own: $(".pano-own"),
-    files: [$(`#${id}-file-a`), $(`#${id}-file-b`)],
-    fileNames: [$(`#${id}-name-a`), $(`#${id}-name-b`)],
+    fileInput: $(`#${id}-files`),
+    drop: $(".pano-drop"),
+    photos: $(".pano-photos"),
     modes: root.querySelectorAll(`input[name="${id}-mode"]`),
     preview: $(".pano-preview"),
-    previewImgs: root.querySelectorAll(".pano-preview img"),
+    previewPhotos: $(".pano-preview-pair"),
     previewCaption: $(".pano-preview-caption"),
     print: $(".pano-print"),
     printWrap: $(".pano-print-wrap"),
@@ -159,6 +191,7 @@ export async function mountPanoramaDemo(root, options = {}) {
     labels: $(".pano-band-labels"),
     tablist: $(".pano-tablist"),
     tabs: root.querySelectorAll(".pano-tab"),
+    matchesTab: $(`#${id}-tab-matches`),
     views: root.querySelectorAll(".pano-view"),
     matchCanvas: $(".pano-matches"),
     caption: $(".pano-caption"),
@@ -188,8 +221,10 @@ export async function mountPanoramaDemo(root, options = {}) {
     warm: {},
     runs: 0,
     busy: false,
-    files: [null, null],
-    previewUrls: [null, null],
+    // Your own photos, left to right: { file, url } each.
+    photos: [],
+    // The last run stitched three photos or more.
+    many: false,
     v0: null,
     rows: {},
     plan: [],
@@ -218,28 +253,41 @@ export async function mountPanoramaDemo(root, options = {}) {
     if (e.target.name === `${id}-scene`) {
       ui.own.hidden = e.target.value !== "own";
       if (!state.runs) showPreview();
+      if (!state.busy) renderLadder();
     }
     if (e.target.name === `${id}-mode` && !state.busy) renderLadder();
   });
-  ui.files.forEach((input, k) => {
-    input.addEventListener("change", () => setFile(k, input.files[0] ?? null));
-    const zone = input.closest(".pano-drop");
-    zone.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      zone.classList.add("is-over");
-    });
-    zone.addEventListener("dragleave", () => zone.classList.remove("is-over"));
-    zone.addEventListener("drop", (e) => {
-      e.preventDefault();
-      zone.classList.remove("is-over");
-      const files = [...(e.dataTransfer?.files ?? [])];
-      if (files.length >= 2 && k === 0) {
-        setFile(0, files[0]);
-        setFile(1, files[1]);
-      } else if (files[0]) {
-        setFile(k, files[0]);
-      }
-    });
+  ui.fileInput.addEventListener("change", () => {
+    addPhotos([...ui.fileInput.files]);
+    ui.fileInput.value = "";
+  });
+  ui.drop.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    ui.drop.classList.add("is-over");
+  });
+  ui.drop.addEventListener("dragleave", () => ui.drop.classList.remove("is-over"));
+  ui.drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    ui.drop.classList.remove("is-over");
+    addPhotos([...(e.dataTransfer?.files ?? [])]);
+  });
+  ui.photos.addEventListener("click", (e) => {
+    const button = e.target.closest("button[data-act]");
+    if (!button || state.busy) return;
+    const k = Number(button.closest("li").dataset.k);
+    const act = button.dataset.act;
+    if (act === "remove") {
+      URL.revokeObjectURL(state.photos[k].url);
+      state.photos.splice(k, 1);
+    } else {
+      const j = act === "up" ? k - 1 : k + 1;
+      [state.photos[k], state.photos[j]] = [state.photos[j], state.photos[k]];
+    }
+    renderPhotos();
+    // Keep the keyboard where it was: on the same button of the moved photo, or the next one.
+    const next = act === "remove" ? Math.min(k, state.photos.length - 1) : act === "up" ? k - 1 : k + 1;
+    const target = ui.photos.querySelector(`li[data-k="${next}"] button[data-act="${act}"]:not(:disabled)`) ?? ui.photos.querySelector(`li[data-k="${next}"] button[data-act="remove"]`) ?? ui.fileInput;
+    target.focus({ preventScroll: true });
   });
   ui.tabs.forEach((tab) => tab.addEventListener("click", () => selectView(tab.dataset.view)));
   ui.tablist.addEventListener("keydown", (e) => {
@@ -259,24 +307,44 @@ export async function mountPanoramaDemo(root, options = {}) {
     if (!state.busy) run();
   });
 
-  function setFile(k, file) {
-    state.files[k] = file;
-    ui.fileNames[k].textContent = file ? file.name : "No photo chosen";
-    ui.files[k].closest(".pano-drop").classList.toggle("has-file", !!file);
-    if (state.previewUrls[k]) URL.revokeObjectURL(state.previewUrls[k]);
-    state.previewUrls[k] = file ? URL.createObjectURL(file) : null;
-    if (!state.runs) showPreview();
+  // New photos go after those already chosen, in the order given (a file
+  // dialog gives them by name, which is usually the order they were shot in).
+  function addPhotos(files) {
+    const images = files.filter((f) => !f.type || f.type.startsWith("image/"));
+    const room = MAX_PHOTOS - state.photos.length;
+    for (const file of images.slice(0, room)) state.photos.push({ file, url: URL.createObjectURL(file) });
+    renderPhotos();
+    if (images.length > room) setStatus(`One run takes up to ${MAX_PHOTOS} photos; the first ${MAX_PHOTOS} are kept.`, "error");
+    else if (images.length < files.length) setStatus("Only image files can be stitched; the others were left out.", "error");
   }
 
-  // The left photo becomes the right one and the other way round.
-  function swapPhotos() {
-    state.files.reverse();
-    state.previewUrls.reverse();
-    state.files.forEach((file, k) => {
-      ui.fileNames[k].textContent = file ? file.name : "No photo chosen";
-      ui.files[k].closest(".pano-drop").classList.toggle("has-file", !!file);
-    });
+  // The photos left to right, each with buttons to move it or take it out.
+  function renderPhotos() {
+    const n = state.photos.length;
+    ui.photos.innerHTML = state.photos
+      .map(
+        ({ file, url }, k) => `<li class="pano-photo" data-k="${k}">
+          <img src="${url}" alt="" width="64" height="36" decoding="async">
+          <span class="pano-photo-text"><span class="pano-photo-num">${k + 1}</span><span class="pano-photo-name">${escapeHtml(file.name)}</span></span>
+          <span class="pano-photo-acts">
+            <button type="button" class="pano-act" data-act="up" ${k === 0 || state.busy ? "disabled" : ""}>${icon("up")}<span class="pano-sr">Move photo ${k + 1} one place left</span></button>
+            <button type="button" class="pano-act" data-act="down" ${k === n - 1 || state.busy ? "disabled" : ""}>${icon("down")}<span class="pano-sr">Move photo ${k + 1} one place right</span></button>
+            <button type="button" class="pano-act" data-act="remove" ${state.busy ? "disabled" : ""}>${icon("cross")}<span class="pano-sr">Remove photo ${k + 1}</span></button>
+          </span>
+        </li>`,
+      )
+      .join("");
+    ui.photos.hidden = n === 0;
+    ui.drop.classList.toggle("has-file", n > 0);
+    ui.swap.hidden = n < 2;
     if (!state.runs) showPreview();
+    if (!state.busy) renderLadder();
+  }
+
+  // Left to right becomes right to left.
+  function swapPhotos() {
+    state.photos.reverse();
+    renderPhotos();
   }
 
   function selectView(view) {
@@ -327,30 +395,58 @@ export async function mountPanoramaDemo(root, options = {}) {
     }
   }
 
+  function ownScene() {
+    return new FormData(ui.form).get(`${id}-scene`) === "own";
+  }
+
+  function sampleScene() {
+    const key = new FormData(ui.form).get(`${id}-scene`);
+    return SCENES.find((s) => s.key === key) ?? SCENES[0];
+  }
+
+  // Three photos or more: V0 and V5 stitch them, V1 to V4 take two.
+  function manyPhotos() {
+    return ownScene() ? state.photos.length > 2 : sampleScene().photos.length > 2;
+  }
+
+  // What a run loads: your files, or the scene's photos at this size.
+  function sources(size) {
+    return ownScene() ? state.photos.map((p) => p.file) : sampleScene().photos.map((n) => `${opt.samples}${size.folder}/img${n}.jpg`);
+  }
+
   // The versions a run would use: all six, or V0 and V5; only V0 without WebGPU.
   function planFor() {
     if (!state.gpu) return ["v0"];
+    if (manyPhotos()) return MANY;
     const mode = [...ui.modes].find((m) => m.checked)?.value ?? "all";
     return mode === "all" ? ["v0", "v1", "v2", "v3", "v4", "v5"] : ["v0", "v5"];
   }
 
-  // ---- Before a run: the two photos on the easel ----------------------------------------
+  // ---- Before a run: the photos on the easel ---------------------------------------------
   function showPreview() {
     const scene = new FormData(ui.form).get(`${id}-scene`);
     let srcs;
     let caption;
     if (scene === "own") {
-      srcs = state.previewUrls;
-      caption = srcs[0] && srcs[1] ? "Your two photos. They stay on this device." : "Choose two photos below the scenes. They stay on this device.";
+      srcs = state.photos.map((p) => p.url);
+      const n = srcs.length;
+      caption =
+        n === 0
+          ? "Choose two photos or more below the scenes. They stay on this device."
+          : n === 1
+            ? "Choose one more photo at least. They stay on this device."
+            : `Your ${n} photos, left to right. They stay on this device.`;
     } else {
-      const s = SCENES.find((x) => String(x.pair) === scene) ?? SCENES[0];
-      srcs = [`${opt.thumbs}img${s.pair}.jpg`, `${opt.thumbs}img${s.pair + 1}.jpg`];
-      caption = `${s.name}: photo A and photo B, overlapping by about a third.`;
+      const s = sampleScene();
+      srcs = s.photos.map((n) => `${opt.thumbs}img${n}.jpg`);
+      caption =
+        srcs.length > 2
+          ? `${s.name.split(",")[0]}: ${srcs.length} photos, left to right, each overlapping the next.`
+          : `${s.name}: photo A and photo B, overlapping by about a third.`;
     }
-    ui.previewImgs.forEach((img, k) => {
-      img.hidden = !srcs[k];
-      if (srcs[k]) img.src = srcs[k];
-    });
+    ui.previewPhotos.style.setProperty("--count", String(Math.max(2, srcs.length)));
+    ui.previewPhotos.toggleAttribute("data-many", srcs.length > 2);
+    ui.previewPhotos.innerHTML = srcs.map((src, k) => `<img src="${src}" alt="Photo ${k + 1}" width="320" height="180" decoding="async">`).join("");
     ui.previewCaption.textContent = caption;
     ui.preview.hidden = false;
     ui.printWrap.hidden = true;
@@ -363,19 +459,22 @@ export async function mountPanoramaDemo(root, options = {}) {
     const data = new FormData(ui.form);
     const scene = data.get(`${id}-scene`);
     const size = SIZES.find((s) => String(s.edge) === data.get(`${id}-size`)) ?? SIZES[1];
-    if (scene === "own" && (!state.files[0] || !state.files[1])) {
-      setStatus("Choose two photos first: the left one and the right one, overlapping by about a third.", "error");
-      (state.files[0] ? ui.files[1] : ui.files[0]).focus({ preventScroll: true });
+    if (scene === "own" && state.photos.length < 2) {
+      setStatus("Choose two photos or more first, left to right, each overlapping the next by about a third.", "error");
+      ui.fileInput.focus({ preventScroll: true });
       revealStatus();
       return;
     }
+    // Read the form before setBusy disables it: FormData leaves disabled inputs out.
+    const list = sources(size);
+    if (manyPhotos()) return runMany(list, size);
     setBusy(true);
     const plan = planFor();
     state.plan = plan;
+    state.many = false;
     try {
       setStatus("Loading the photos…");
-      const sources = scene === "own" ? state.files : [1, 2].map((k) => `${opt.samples}${size.folder}/img${Number(scene) + k - 1}.jpg`);
-      let [a, b] = await Promise.all(sources.map((s) => loadPixels(s, size.edge)));
+      let [a, b] = await Promise.all(list.map((s) => loadPixels(s, size.edge)));
       checkFits(a, b);
 
       state.rows = Object.fromEntries(plan.map((v) => [v, { state: "pending" }]));
@@ -439,8 +538,71 @@ export async function mountPanoramaDemo(root, options = {}) {
     }
   }
 
+  // Three photos or more: V0, then V5, checked pair by pair against V0.
+  async function runMany(list, size) {
+    setBusy(true);
+    const plan = state.gpu ? MANY : ["v0"];
+    state.plan = plan;
+    state.many = true;
+    state.swapped = false;
+    try {
+      setStatus(`Loading ${list.length} photos…`);
+      const images = await Promise.all(list.map((s) => loadPixels(s, size.edge)));
+      const [first] = images;
+      if (images.some((img) => img.width !== first.width || img.height !== first.height))
+        throw new Error("the photos must all have the same size and orientation; take them with one camera, all in landscape or all in portrait");
+      checkFitsMany(images);
+
+      state.rows = Object.fromEntries(plan.map((v) => [v, { state: "pending" }]));
+      renderLadder();
+      clearResults();
+      ++state.runs;
+
+      setRow("v0", { state: "running" });
+      setStatus(`V0 is stitching ${images.length} photos of ${first.width}×${first.height} on one CPU core…`);
+      const v0 = await runV0Many(images);
+      state.v0 = v0;
+      setRow("v0", { state: "done", total: v0.total });
+      startPrint(plan, v0);
+      if (v0.panorama) {
+        developBand(0, v0.panorama, true);
+        if (plan.includes("v5")) {
+          setRow("v5", { state: "running" });
+          setStatus("V5 is stitching on the GPU…");
+          const r = await runGpuMany(images);
+          const checks = verifyMany(r, v0);
+          setRow("v5", { state: checks.every((c) => c.ok) ? "done" : "differs", total: r.total, counters: r.counters, checks });
+          if (r.panorama) developBand(1, r.panorama, checks.find((c) => c.key === "panorama")?.ok ?? false);
+          r.panorama?.release?.();
+          r.panorama = null;
+          state.v5 = r;
+          renderVerify();
+        }
+      } else if (plan.includes("v5")) {
+        setRow("v5", { state: "skipped" });
+      }
+      finishPrint();
+      renderTiming();
+      setStatus(doneMessage(), Object.values(state.rows).some((r) => r.state === "differs") ? "error" : "success");
+    } catch (e) {
+      console.error(e);
+      for (const [v, row] of Object.entries(state.rows)) if (["running", "warming", "pending"].includes(row.state)) setRow(v, { state: "failed" });
+      if (state.gpu?.lost) {
+        state.gpu = null;
+        state.ports = null;
+        state.warm = {};
+        describeDevice();
+      }
+      setStatus(`Couldn't stitch: ${e.message}.`, "error");
+      revealStatus();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function doneMessage() {
     const v0 = state.rows.v0;
+    if (!state.v0.panorama && state.many) return manyFailure(state.v0);
     if (!state.v0.panorama) return "No panorama: fewer than 12 matches agree on one homography. Use two photos taken from the same spot that overlap by about a third.";
     const swapped = state.swapped ? "Your photos were right to left, so they were swapped. " : "";
     const gpu = state.plan.filter((v) => v !== "v0");
@@ -449,6 +611,7 @@ export async function mountPanoramaDemo(root, options = {}) {
     if (differs.length) return `${swapped}${differs.map((v) => byId[v].name).join(", ")} differed from V0. Please report it with your browser and GPU.`;
     const fastest = gpu.reduce((best, v) => (state.rows[v].total < state.rows[best].total ? v : best), gpu[0]);
     const who = gpu.length === 1 ? `V0 and ${byId[gpu[0]].name}` : `all ${gpu.length + 1} versions`;
+    if (state.many) return `${state.v0.pairs.length + 1} photos stitched by ${who}, every result identical to V0's. ${byId[fastest].name} took ${ms(state.rows[fastest].total)}, V0 ${ms(v0.total)}.`;
     return `${swapped}Stitched by ${who}, every result identical to V0's. ${byId[fastest].name} took ${ms(state.rows[fastest].total)}, V0 ${ms(v0.total)}.`;
   }
 
@@ -459,6 +622,7 @@ export async function mountPanoramaDemo(root, options = {}) {
     ui.swap.disabled = busy;
     ui.runLabel.textContent = busy ? "Stitching…" : state.runs > 0 ? "Stitch again" : "Stitch";
     root.querySelectorAll(".pano-form input").forEach((el) => (el.disabled = busy || (el.name === `${id}-mode` && !state.gpu)));
+    renderPhotos();
   }
 
   // The GPU's buffers have size limits; a pair too large for them fails early
@@ -471,7 +635,61 @@ export async function mountPanoramaDemo(root, options = {}) {
     if (need > limit) throw new Error(`these photos need ${Math.ceil(need / 2 ** 20)} MiB GPU buffers and this GPU allows ${Math.floor(limit / 2 ** 20)} MiB; pick a smaller size`);
   }
 
+  // Why V0 made no panorama of three photos or more.
+  function manyFailure(v0) {
+    const k = v0.pairs.findIndex((p) => !p.inliers);
+    if (k >= 0)
+      return `No panorama: photos ${k + 1} and ${k + 2} have fewer than 12 matches that agree on one homography. Check that they are next to each other, left to right, and overlap by about a third.`;
+    return "No panorama: the photos don't fit one turning camera, or they would go all the way round. Take them from one spot, turning the camera between shots.";
+  }
+
+  // As checkFits, for V5's run on three photos or more: they lie in one buffer.
+  function checkFitsMany(images) {
+    if (!state.gpu) return;
+    const limit = state.gpu.device.limits.maxStorageBufferBindingSize;
+    const [a] = images;
+    const slot = Math.ceil((a.width * a.height * 4) / 256) * 256;
+    const need = Math.max(largestBuffer(state.stitch.params, a, a), slot * images.length);
+    if (need > limit) throw new Error(`${images.length} photos of this size need ${Math.ceil(need / 2 ** 20)} MiB GPU buffers and this GPU allows ${Math.floor(limit / 2 ** 20)} MiB; pick a smaller size or fewer photos`);
+  }
+
+  function runV0Many(images) {
+    return askWorker({ images: images.map((img) => ({ ...img, rgba: img.rgba.slice() })) });
+  }
+
+  // V5 on three photos or more, warmed up as runGpu does.
+  async function runGpuMany(images) {
+    const stitcher = state.gpu.stitcher;
+    const sizeKey = `${images.length} × ${images[0].width}x${images[0].height}`;
+    const placed = images.map((img) => stitcher.placeInput(img));
+    try {
+      if (state.warm.v5 !== sizeKey) {
+        setRow("v5", { state: "warming" });
+        (await stitcher.runMany(placed)).panorama?.release?.();
+        state.warm.v5 = sizeKey;
+        setRow("v5", { state: "running" });
+      }
+      const r = await stitcher.runMany(placed);
+      return {
+        total: r.total,
+        counters: r.counters,
+        panorama: r.panorama,
+        pairs: images.slice(1).map((_, i) => state.stitch.pair(1, i)),
+        mosaic: r.mosaic,
+        times: r.times,
+        cpu: r.cpu,
+      };
+    } finally {
+      for (const img of placed) stitcher.releaseInput(img);
+    }
+  }
+
   function runV0(a, b) {
+    return askWorker({ a: { ...a, rgba: a.rgba.slice() }, b: { ...b, rgba: b.rgba.slice() } });
+  }
+
+  // V0 in the worker; the message's images are copies, moved to the worker.
+  function askWorker(message) {
     if (!state.worker) {
       state.worker = new Worker(opt.workerUrl, { type: "module" });
       state.worker.onmessage = ({ data }) => {
@@ -487,9 +705,10 @@ export async function mountPanoramaDemo(root, options = {}) {
       };
     }
     const job = ++uid;
+    const images = message.images ?? [message.a, message.b];
     return new Promise((resolve, reject) => {
       state.pending.set(job, { resolve, reject });
-      state.worker.postMessage({ id: job, wasmUrl: String(opt.wasmUrl), a: { ...a, rgba: a.rgba.slice() }, b: { ...b, rgba: b.rgba.slice() } });
+      state.worker.postMessage({ id: job, wasmUrl: String(opt.wasmUrl), ...message }, images.map((img) => img.rgba.buffer));
     });
   }
 
@@ -582,11 +801,36 @@ export async function mountPanoramaDemo(root, options = {}) {
     checks.push({ key: "matches", ok: okM, note: okM ? count(v0.matches.len) : `${count(r.matches.len)} against ${count(v0.matches.len)}` });
     const okH = r.homography.inliers === v0.homography.inliers && JSON.stringify(r.homography.h) === JSON.stringify(v0.homography.h);
     checks.push({ key: "homography", ok: okH, note: `${count(v0.homography.inliers)} inliers` });
-    const p = r.panorama;
-    const q = v0.panorama;
+    const panorama = comparePanoramas(r.panorama, v0.panorama);
+    if (panorama) checks.push(panorama);
+    return checks;
+  }
+
+  // Three photos or more: every pair's matched points and homography, the
+  // cameras, canvas and gains, then the panorama.
+  function verifyMany(r, v0) {
+    const sameBytes = (p, q) => p.length === q.length && p.every((v, i) => v === q[i]);
+    // Floats bit for bit: as their encodings, so that -0 differs from 0.
+    const sameBits = (p, q) => sameBytes(new Uint32Array(p.buffer, p.byteOffset, p.length), new Uint32Array(q.buffer, q.byteOffset, q.length));
+    const checks = v0.pairs.map((q, i) => {
+      const p = r.pairs[i];
+      const ok = p.len === q.len && sameBytes(p.bytes, q.bytes) && p.inliers === q.inliers && sameBits(new Float32Array(p.h ?? []), new Float32Array(q.h ?? []));
+      return { key: `pair${i}`, ok, note: ok ? `${count(q.inliers)} inliers` : `${count(p.inliers)} inliers against ${count(q.inliers)}` };
+    });
+    const a = r.mosaic;
+    const b = v0.mosaic;
+    const okCams = !!a && !!b && JSON.stringify(a.canvas) === JSON.stringify(b.canvas) && sameBits(a.views, b.views) && sameBits(a.sin, b.sin) && sameBits(a.cos, b.cos);
+    checks.push({ key: "cameras", ok: okCams, note: b ? `${b.canvas.images} cameras` : "none" });
+    const panorama = comparePanoramas(r.panorama, v0.panorama);
+    if (panorama) checks.push(panorama);
+    return checks;
+  }
+
+  // A GPU version's panorama (RGBA) against V0's (RGB), byte for byte.
+  function comparePanoramas(p, q) {
     if (p && q) {
       if (p.width !== q.width || p.height !== q.height) {
-        checks.push({ key: "panorama", ok: false, note: `${p.width}×${p.height} against ${q.width}×${q.height}` });
+        return { key: "panorama", ok: false, note: `${p.width}×${p.height} against ${q.width}×${q.height}` };
       } else {
         let differing = 0;
         let largest = 0;
@@ -600,16 +844,15 @@ export async function mountPanoramaDemo(root, options = {}) {
             }
           }
         }
-        checks.push({
+        return {
           key: "panorama",
           ok: differing === 0,
           note: differing === 0 ? `${count(n * 3)} bytes` : `${count(differing)} of ${count(n * 3)} bytes differ, by up to ${largest}`,
-        });
+        };
       }
-    } else if (p || q) {
-      checks.push({ key: "panorama", ok: false, note: p ? "only this version made one" : "only V0 made one" });
     }
-    return checks;
+    if (p || q) return { key: "panorama", ok: false, note: p ? "only this version made one" : "only V0 made one" };
+    return null;
   }
 
   // ---- The ladder -------------------------------------------------------------------------
@@ -620,6 +863,7 @@ export async function mountPanoramaDemo(root, options = {}) {
 
   function renderLadder() {
     const ran = state.busy || state.runs > 0 ? state.plan : planFor();
+    const many = state.busy || state.runs > 0 ? state.many : manyPhotos();
     const v0 = state.rows.v0?.total;
     const totals = Object.values(state.rows).map((r) => r.total ?? 0);
     const max = Math.max(1, ...totals);
@@ -641,7 +885,7 @@ export async function mountPanoramaDemo(root, options = {}) {
           case "unavailable":
             return "Needs WebGPU";
           case "skipped":
-            return "Not run";
+            return many && !MANY.includes(v.id) ? "Two photos only" : "Not run";
           default:
             return "–";
         }
@@ -686,6 +930,8 @@ export async function mountPanoramaDemo(root, options = {}) {
     ui.timingSection.hidden = true;
     state.v5 = null;
     state.bands = null;
+    // Keypoints and matches are drawn for a pair only.
+    ui.matchesTab.hidden = state.many;
     selectView("panorama");
   }
 
@@ -714,9 +960,11 @@ export async function mountPanoramaDemo(root, options = {}) {
     ui.printWrap.hidden = false;
     ui.labels.hidden = versions.length < 2;
     ui.tablist.hidden = false;
-    state.caption = `${p.width} × ${p.height} px, ${v0.projection} projection. Each band is one version's own output, developed when it finished.`;
+    const photos = state.many ? v0.pairs.length + 1 : 2;
+    const how = state.many ? `${photos} photos on one cylinder` : `${v0.projection} projection`;
+    state.caption = `${p.width} × ${p.height} px, ${how}. Each band is one version's own output, developed when it finished.`;
     ui.caption.textContent = state.caption;
-    canvas.setAttribute("aria-label", `Panorama of the two photos, ${p.width} by ${p.height} pixels, made of ${versions.length} bands, one from each version.`);
+    canvas.setAttribute("aria-label", `Panorama of the ${photos === 2 ? "two" : photos} photos, ${p.width} by ${p.height} pixels, made of ${versions.length} bands, one from each version.`);
     revealWork();
   }
 
@@ -962,11 +1210,22 @@ export async function mountPanoramaDemo(root, options = {}) {
   }
 
   // ---- Checked against V0 -----------------------------------------------------------------
+  // The rows of the check table for three photos or more.
+  function manyChecks(v0) {
+    const pairs = v0.pairs.map((p, i) => ({ key: `pair${i}`, label: `Photos ${i + 1} and ${i + 2}`, detail: "matched points, homography", has: () => `${count(p.inliers)} inliers` }));
+    return [
+      ...pairs,
+      { key: "cameras", label: "Cameras", detail: "focal length, rotations, exposure gains, canvas", has: (r) => (r.mosaic ? `${r.mosaic.canvas.images} cameras` : "none") },
+      CHECKS.find((c) => c.key === "panorama"),
+    ];
+  }
+
   function renderVerify() {
     const gpu = state.plan.filter((v) => v !== "v0" && state.rows[v]?.checks);
     if (!gpu.length) return;
     const head = gpu.map((v) => `<th scope="col" class="pano-c">${byId[v].name}</th>`).join("");
-    const body = CHECKS.map((c) => {
+    const rows = state.many ? manyChecks(state.v0) : CHECKS;
+    const body = rows.map((c) => {
       const cells = gpu
         .map((v) => {
           const r = state.rows[v].checks.find((x) => x.key === c.key);
@@ -992,7 +1251,7 @@ export async function mountPanoramaDemo(root, options = {}) {
       return;
     }
     const gpuStage = gpuStageTimes(gpu);
-    const rows = STAGE_ROWS.map((row, i) => ({ ...row, v0: v0.ms[i], gpu: gpuStage[row.key] ?? null }));
+    const rows = STAGE_ROWS.map((row, i) => ({ ...row, ...(state.many ? MANY_STAGE_DETAILS[row.key] : null), v0: v0.ms[i], gpu: gpuStage[row.key] ?? null }));
     const overhead = gpuStage.measured ? Math.max(0, gpu.total - Object.values(gpuStage.values).reduce((s, v) => s + v, 0)) : null;
     const max = Math.max(1, ...rows.flatMap((r) => [r.v0 ?? 0, r.gpu?.ms ?? 0]), overhead ?? 0);
     const width = (v) => `${Math.max(0.4, (100 * v) / max).toFixed(2)}%`;
@@ -1072,10 +1331,9 @@ function template(id, opt) {
   const scenes = SCENES.map(
     (s, k) => `
       <label class="pano-scene">
-        <input type="radio" name="${id}-scene" value="${s.pair}" ${k === 0 ? "checked" : ""}>
-        <span class="pano-thumbs" aria-hidden="true">
-          <img src="${opt.thumbs}img${s.pair}.jpg" alt="" width="160" height="90" loading="lazy" decoding="async">
-          <img src="${opt.thumbs}img${s.pair + 1}.jpg" alt="" width="160" height="90" loading="lazy" decoding="async">
+        <input type="radio" name="${id}-scene" value="${s.key}" ${k === 0 ? "checked" : ""}>
+        <span class="pano-thumbs" aria-hidden="true" style="--n: ${s.photos.length}">
+          ${s.photos.map((n, j) => `<img src="${opt.thumbs}img${n}.jpg" alt="" width="160" height="90" loading="lazy" decoding="async" style="--k: ${j}">`).join("")}
         </span>
         <span class="pano-scene-text"><span class="pano-scene-name">${s.name}</span><span class="pano-scene-note">${s.note}</span></span>
       </label>`,
@@ -1084,16 +1342,13 @@ function template(id, opt) {
     (s, k) =>
       `<label class="pano-chip"><input type="radio" name="${id}-size" value="${s.edge}" ${k === 1 ? "checked" : ""}><span><b>${s.label}</b> ${s.note}</span></label>`,
   ).join("");
-  const drop = (k, side) => `
-    <label class="pano-drop" for="${id}-file-${k}">
-      ${icon("upload")}
-      <span class="pano-drop-title">${side} photo</span>
-      <span class="pano-drop-name" id="${id}-name-${k}">No photo chosen</span>
-      <input class="pano-file" type="file" id="${id}-file-${k}" accept="image/*" aria-describedby="${id}-own-help">
-    </label>`;
-  const credits = SCENES.map(
-    (s) => `<li>${s.name}: photos by ${s.credit[0]}, ${s.credit[1]}, <a href="${s.credit[2]}" rel="noopener">Wikimedia Commons</a>.</li>`,
-  ).join("");
+  // One line per set of photos on Commons; scenes from the same set share it.
+  const credits = SCENES.filter((s, k) => SCENES.findIndex((t) => t.credit[2] === s.credit[2]) === k)
+    .map((s) => {
+      const names = SCENES.filter((t) => t.credit[2] === s.credit[2]).map((t) => t.name.split(",")[0]);
+      return `<li>${names.join(" and ")}: photos by ${s.credit[0]}, ${s.credit[1]}, <a href="${s.credit[2]}" rel="noopener">Wikimedia Commons</a>.</li>`;
+    })
+    .join("");
   return `
   <div class="pano-desk">
     <form class="pano-form" novalidate>
@@ -1109,9 +1364,15 @@ function template(id, opt) {
           </label>
         </div>
         <div class="pano-own" hidden>
-          <p class="pano-help" id="${id}-own-help">Two shots from the same spot, turning the camera between them so that they overlap by about a third. Left first; you can drop both files on the left box. If they turn out to be the wrong way round, they are swapped for you.</p>
-          <div class="pano-drops">${drop("a", "Left")}${drop("b", "Right")}</div>
-          <button type="button" class="pano-swap">${icon("swap")}<span>Swap left and right</span></button>
+          <p class="pano-help" id="${id}-own-help">Shots from one spot, turning the camera between them so that each overlaps the next by about a third, left to right. Two photos run on all six versions; three to ${MAX_PHOTOS} on V0 and V5. Two the wrong way round are swapped for you.</p>
+          <label class="pano-drop" for="${id}-files">
+            ${icon("upload")}
+            <span class="pano-drop-title">Add photos</span>
+            <span class="pano-drop-name">Drop them here or choose them; you can pick several at once</span>
+            <input class="pano-file" type="file" id="${id}-files" accept="image/*" multiple aria-describedby="${id}-own-help">
+          </label>
+          <ol class="pano-photos" aria-label="Your photos, left to right" hidden></ol>
+          <button type="button" class="pano-swap" hidden>${icon("swap")}<span>Reverse the order</span></button>
         </div>
       </fieldset>
       <fieldset class="pano-field">
@@ -1139,8 +1400,7 @@ function template(id, opt) {
           <div class="pano-paper">
             <div class="pano-preview">
               <span class="pano-preview-pair">
-                <img src="${opt.thumbs}img${SCENES[0].pair}.jpg" alt="Photo A" width="320" height="180" decoding="async">
-                <img src="${opt.thumbs}img${SCENES[0].pair + 1}.jpg" alt="Photo B" width="320" height="180" decoding="async">
+                ${SCENES[0].photos.map((n, k) => `<img src="${opt.thumbs}img${n}.jpg" alt="Photo ${k + 1}" width="320" height="180" decoding="async">`).join("")}
               </span>
               <span class="pano-preview-caption"></span>
             </div>

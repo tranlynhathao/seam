@@ -8,6 +8,7 @@
 //   - C. Harris, M. Stephens. A combined corner and edge detector. Alvey Vision Conference 1988.
 //   - Stages 3 to 5: see src/cpu_stages.h.
 //   - Homography fitting, projection and blending: see src/geometry.h.
+//   - More than two images: see src/mosaic.h.
 
 #include "v0.h"
 
@@ -15,10 +16,13 @@
 #include <array>
 #include <limits>
 #include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "cpu_stages.h"
 #include "geometry.h"
+#include "mosaic.h"
 
 namespace {
 
@@ -264,6 +268,21 @@ auto warp_blend(const ImageView& a, const ImageView& b, const Mapping& mapping) 
   return out;
 }
 
+// Every canvas pixel from every image that covers it (see blend_pixel_many).
+auto warp_blend_many(std::span<const ImageView> images, const Mosaic& mosaic) -> OwnedImage {
+  const auto& canvas = mosaic.mapping.canvas;
+  auto out = OwnedImage{
+      .width = canvas.width,
+      .height = canvas.height,
+      .buffer = std::make_unique<uint8_t[]>((uint64_t)canvas.width * canvas.height * kChannels),  // black
+  };
+  for (auto cy = uint32_t{0}; cy < canvas.height; ++cy)
+    for (auto cx = uint32_t{0}; cx < canvas.width; ++cx)
+      blend_pixel_many(images.data(), (uint32_t)images.size(), mosaic.gains.data(), mosaic.mapping, cx, cy,
+                       &out.buffer[((uint64_t)cy * out.width + cx) * kChannels]);
+  return out;
+}
+
 }  // namespace
 
 auto stitch_v0(ImageView images[2]) -> std::optional<OwnedImage> {
@@ -282,4 +301,39 @@ auto stitch_v0(ImageView images[2]) -> std::optional<OwnedImage> {
   if (const auto mapping = planar_mapping(images[0], images[1], homography->h))
     return warp_blend(images[0], images[1], *mapping);
   return std::nullopt;
+}
+
+auto stitch_v0_many(std::span<const ImageView> images) -> std::optional<OwnedImage> {
+  const auto n = (uint32_t)images.size();
+  if (n < 2) return std::nullopt;
+  if (n == 2) {
+    auto pair = std::array{images[0], images[1]};
+    return stitch_v0(pair.data());
+  }
+  for (const auto& img : images)
+    if (img.width != images[0].width || img.height != images[0].height) return std::nullopt;
+
+  auto keypoints = std::vector<std::unique_ptr<KeypointList>>{};
+  auto descriptors = std::vector<std::unique_ptr<DescriptorList>>{};
+  for (const auto& img : images) {
+    const auto pre = preprocess(img);
+    keypoints.push_back(detect(pre));
+    descriptors.push_back(describe(pre, *keypoints.back()));
+  }
+  auto inliers = std::vector<std::unique_ptr<CorrespondenceList>>{};
+  auto pairs = std::vector<PairAlignment>{};
+  for (auto i = uint32_t{0}; i + 1 < n; ++i) {
+    const auto matches = match(*descriptors[i], *descriptors[i + 1]);
+    const auto cs = correspondences(*keypoints[i], *keypoints[i + 1], *matches);
+    const auto homography = ransac(*cs);
+    if (!homography) return std::nullopt;
+    inliers.push_back(inliers_of(homography->h, *cs));
+    pairs.push_back(PairAlignment{.h = homography->h, .inliers = {inliers.back()->data, inliers.back()->len}});
+  }
+  const auto rig = solve_rig(images, pairs);
+  if (!rig) return std::nullopt;
+  auto mosaic = mosaic_mapping(images, *rig);
+  if (!mosaic) return std::nullopt;
+  mosaic->gains = exposure_gains(images, mosaic->mapping);
+  return warp_blend_many(images, *mosaic);
 }

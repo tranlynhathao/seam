@@ -272,7 +272,8 @@ export class GpuStitcher {
 
   // The buffers of a run of this size; those that don't depend on it are
   // made by the first run.
-  #buffers(frame, a, b) {
+  // Without inputs, the caller binds the images itself (runMany).
+  #buffers(frame, a, b, { inputs = true } = {}) {
     const { P } = this;
     const u = GPUBufferUsage;
     const S = u.STORAGE;
@@ -280,8 +281,8 @@ export class GpuStitcher {
     const resultWords = P.resultHeader + 4 * P.maxKeypoints;
     return {
       frame: this.#keep("frame", (segments * SEG_WORDS + FRAME_TAIL) * 4, u.UNIFORM | u.COPY_DST),
-      rgbaA: this.#keep("rgba A", a.width * a.height * 4, S | u.COPY_DST),
-      rgbaB: this.#keep("rgba B", b.width * b.height * 4, S | u.COPY_DST),
+      rgbaA: inputs ? this.#keep("rgba A", a.width * a.height * 4, S | u.COPY_DST) : null,
+      rgbaB: inputs ? this.#keep("rgba B", b.width * b.height * 4, S | u.COPY_DST) : null,
       gray: this.#keep("gray", frame.words * 4, S),
       mask: this.#keep("FAST mask", frame.mask * 4, S),
       claimed: this.#keep("claimed tiles", frame.tiles * 4, S | u.COPY_DST),
@@ -481,6 +482,140 @@ export class GpuStitcher {
   }
 
   /**
+   * Stitches three or more images of one size, left to right, as V0's
+   * stitch_v0_many: stages 1 to 5 on every neighbour pair, the refits, cameras,
+   * canvas and gains in WebAssembly, then one warp of all images. Two waits,
+   * as run(): every pair's stages are in the first command buffer. An image
+   * between two others goes through stages 1 to 3 once per pair.
+   */
+  async runMany(images) {
+    const { device, P, stitch } = this;
+    const n = images.length;
+    const { width, height } = images[0];
+    if (n < 3) throw new Error("runMany needs three images or more");
+    if (images.some((img) => img.width !== width || img.height !== height)) throw new Error("the images must have one size");
+    this.counters = newCounters();
+    const start = performance.now();
+    const times = [];
+    times.gpu = [];
+    const u = GPUBufferUsage;
+
+    // The images one after the other, each slot aligned for binding at an offset.
+    const bytes = width * height * 4;
+    const slotBytes = Math.ceil(bytes / 256) * 256;
+    const limit = device.limits.maxStorageBufferBindingSize;
+    if (slotBytes * n > limit) throw new Error(`${n} images of ${width} x ${height} need ${slotBytes * n} bytes; this GPU binds at most ${limit}`);
+    const all = this.#keep("images", slotBytes * n, u.STORAGE | u.COPY_DST);
+    const slot = (k) => ({ buffer: all, offset: k * slotBytes, size: bytes });
+
+    const frame = frameLayout(P, images[0], images[1]);
+    const bufs = this.#buffers(frame, images[0], images[1], { inputs: false });
+    this.#writeFrame(bufs.frame, frame);
+    const encoder = device.createCommandEncoder({ label: "features" });
+    images.forEach((img, k) => {
+      this.counters.uploadedBytes += bytes;
+      if (img.placed) encoder.copyBufferToBuffer(img.placed, 0, all, k * slotBytes, align4(bytes));
+      else device.queue.writeBuffer(all, k * slotBytes, img.rgba.subarray(0, bytes));
+    });
+
+    // Each pair's result goes to its place in one buffer before the next
+    // pair's passes overwrite it.
+    const resultBytes = (P.resultHeader + 4 * P.maxKeypoints) * 4;
+    const results = this.#keep("pair results", resultBytes * (n - 1), u.STORAGE | u.COPY_DST | u.COPY_SRC);
+    const timer = this.#timer(7 * (n - 1));
+    for (let i = 0; i + 1 < n; ++i) {
+      encoder.clearBuffer(bufs.state);
+      encoder.clearBuffer(bufs.hist);
+      encoder.clearBuffer(bufs.claimed);
+      this.#encodeFeatures(encoder, timer, { ...bufs, rgbaA: slot(i), rgbaB: slot(i + 1) }, frame);
+      encoder.copyBufferToBuffer(bufs.result, 0, results, i * resultBytes, resultBytes);
+    }
+    const reads = [{ src: results, size: resultBytes * (n - 1) }];
+    if (timer) {
+      encoder.resolveQuerySet(timer.set, 0, timer.labels.length * 2, timer.resolve, 0);
+      reads.push({ src: timer.resolve, size: timer.labels.length * 16 });
+    }
+    let t = performance.now();
+    const out = await this.#submitAndRead(encoder, reads);
+    this.counters.waits += 1;
+    this.counters.downloadedBytes += resultBytes * (n - 1);
+    times.push({ label: "GPU: stages 1 to 5, every pair (+ readback)", ms: performance.now() - t });
+    if (timer) times.gpu.push(...GpuStitcher.#gpuTimes(timer, out[1]));
+
+    t = performance.now();
+    const words = new Uint32Array(out[0].slice().buffer);
+    const pairs = [];
+    let refine = 0;
+    for (let i = 0; i + 1 < n; ++i) {
+      const result = words.subarray((i * resultBytes) / 4, ((i + 1) * resultBytes) / 4);
+      if (result[V5.R_FLAGS] & 1) throw new Error("RANSAC drew more random numbers than were uploaded");
+      const pair = stitch.refinePair(i, result);
+      refine += pair.ms;
+      pairs.push(pair.inliers);
+    }
+    const solved = pairs.every((inliers) => inliers > 0) ? stitch.solveMany(images) : { ms: 0, mosaic: null };
+    times.push({ label: "CPU: refits + cameras + gains", ms: performance.now() - t });
+    this.last = { bufs, many: true };
+    // cpu: the steps run in WebAssembly, in ms, as run()'s: setup is the cameras, canvas and gains.
+    const run = { pairs, mosaic: solved.mosaic, cpu: { refine, setup: solved.ms }, times, panorama: null };
+    if (!solved.mosaic) {
+      run.total = performance.now() - start;
+      run.counters = { ...this.counters };
+      return run;
+    }
+
+    const { canvas: c, views: v, sin, cos } = solved.mosaic;
+    const job = new ArrayBuffer(48);
+    new Uint32Array(job).set([c.width, c.height]);
+    new Int32Array(job).set([c.x0, c.y0], 2);
+    new Uint32Array(job).set([n, width, height, slotBytes / 4], 4);
+    new Float32Array(job).set([c.f, Infinity], 8);
+    const jobBuffer = this.#keep("warp many", 48, u.UNIFORM | u.COPY_DST);
+    device.queue.writeBuffer(jobBuffer, 0, job);
+    // View: the matrix's three rows, padded to 4 floats; the gain in the first row's.
+    const viewData = new Float32Array(n * 12);
+    for (let k = 0; k < n; ++k) {
+      for (let r = 0; r < 3; ++r) viewData.set(v.subarray(k * 10 + r * 3, k * 10 + r * 3 + 3), k * 12 + r * 4);
+      viewData[k * 12 + 3] = v[k * 10 + 9];
+    }
+    const viewBuffer = this.#keep("views", viewData.byteLength, u.STORAGE | u.COPY_DST);
+    device.queue.writeBuffer(viewBuffer, 0, viewData);
+    const trigBytes = c.width * 8;
+    const trig = this.#keep("trig", trigBytes, u.STORAGE | u.COPY_DST);
+    device.queue.writeBuffer(trig, 0, sin);
+    device.queue.writeBuffer(trig, c.width * 4, cos);
+    this.counters.uploadedBytes += trigBytes + viewData.byteLength;
+
+    const pixels = c.width * c.height;
+    const canvas = this.#keep("canvas", pixels * 4, u.STORAGE | u.COPY_SRC);
+    const timer2 = this.#timer(1);
+    const encoder2 = device.createCommandEncoder({ label: "warp" });
+    const pass = this.#pass(encoder2, timer2, "6 warp + blend");
+    pass.setPipeline(this.pipelines.warpMany);
+    pass.setBindGroup(
+      0,
+      this.#bind("warpMany", "warp many", [
+        jobBuffer,
+        { buffer: all, offset: 0, size: slotBytes * n },
+        { buffer: viewBuffer, offset: 0, size: viewData.byteLength },
+        { buffer: trig, offset: 0, size: trigBytes },
+        { buffer: canvas, offset: 0, size: pixels * 4 },
+      ]),
+    );
+    this.#dispatch(pass, ...groupsFor(pixels, PIXEL_GROUP));
+    pass.end();
+    t = performance.now();
+    const out2 = await this.#readPanorama(encoder2, canvas, pixels * 4, timer2);
+    times.push({ label: "GPU: warp + blend (+ readback)", ms: performance.now() - t });
+    if (timer2) times.gpu.push(...GpuStitcher.#gpuTimes(timer2, out2.timerBytes));
+
+    run.panorama = { width: c.width, height: c.height, rgba: out2.rgba, release: out2.release };
+    run.total = performance.now() - start;
+    run.counters = { ...this.counters };
+    return run;
+  }
+
+  /**
    * What the last run left on the GPU, for the page and the tests (not part of
    * a run): its keypoints and matches go to the WebAssembly module, where V0's
    * are compared; the descriptors are returned. With hypotheses, also RANSAC's
@@ -489,6 +624,7 @@ export class GpuStitcher {
   async readDiagnostics({ hypotheses = false } = {}) {
     const { P, last } = this;
     if (!last) throw new Error("no run to read");
+    if (last.many) throw new Error("the last run stitched more than two images: compare its pairs with stitch.pair()");
     const { bufs, result } = last;
     const lens = [result[V5.R_KEYPOINTS], result[V5.R_KEYPOINTS + 1]];
     const n = result[V5.R_COUNT];

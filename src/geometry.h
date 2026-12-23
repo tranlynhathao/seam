@@ -423,11 +423,16 @@ struct Bounds {
     max_y = std::max(max_y, p.y);
   }
 
-  // Empty if the canvas would exceed kMaxCanvasScale times A's area. Checked
-  // in float first, so wild coordinates can't overflow the integer sizes.
+  // Empty if the canvas would exceed kMaxCanvasScale times A's area.
   auto canvas(const ImageView& a) const -> std::optional<Canvas> {
+    return canvas_within(kMaxCanvasScale * (float)a.width * (float)a.height);
+  }
+
+  // Empty if the canvas would exceed max_area pixels. Checked in float first,
+  // so wild coordinates can't overflow the integer sizes.
+  auto canvas_within(float max_area) const -> std::optional<Canvas> {
     const auto area = (max_x - min_x + 1) * (max_y - min_y + 1);
-    if (!(area <= kMaxCanvasScale * (float)a.width * (float)a.height)) return std::nullopt;
+    if (!(area <= max_area)) return std::nullopt;
     const auto x0 = (int32_t)std::floor(min_x), y0 = (int32_t)std::floor(min_y);
     return Canvas{
         .x0 = x0,

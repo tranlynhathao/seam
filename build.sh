@@ -56,6 +56,9 @@ $CXX $CXXFLAGS $INCLUDES -o build/render_stages tools/render_stages.cpp
 # Per-stage V0 timing: build/profile_v0 <image_a> <image_b> [--runs N] [--plan 1,2,3,4,5,6b]
 $CXX $CXXFLAGS $INCLUDES -o build/profile_v0 tools/profile_v0.cpp
 
+# Test sequences with a known answer: build/make_views <photo> <out_prefix> <width> <height> <f> <f_photo> <yaw:pitch:roll[:gain]> ...
+$CXX $CXXFLAGS $INCLUDES -o build/make_views tools/make_views.cpp
+
 # Per-stage and per-kernel timing of the GPU versions:
 # build/profile_gpu <image_a> <image_b> --version N [--runs N] [--csv PREFIX] [--nsys]
 if [ -n "$CUDA_OBJS" ]; then

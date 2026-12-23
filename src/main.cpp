@@ -12,12 +12,14 @@
 #include <stb_image_write.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <limits>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "common.h"
 #include "print.h"
@@ -25,8 +27,9 @@
 
 [[noreturn]] static auto usage(std::string_view prog) -> void {
   println(stderr,
-          "usage: {} <left_image> <right_image> <output_image> "
-          "--version <0..{}> [--runs N]",
+          "usage: {} <image_1> <image_2> [<image_3> ...] <output_image> "
+          "--version <0..{}> [--runs N]\n"
+          "Images go from left to right. More than two need a version that stitches them (V0).",
           prog, kVersionCount - 1);
   std::exit(1);
 }
@@ -44,8 +47,7 @@ static auto save(const char* path, const OwnedImage& img) -> bool {
 }
 
 auto main(int argc, char** argv) -> int {
-  auto positional = std::array<const char*, 3>{};
-  auto npos = int32_t{0};
+  auto positional = std::vector<const char*>{};
   auto version = int32_t{-1};
   auto runs = int32_t{5};
 
@@ -55,24 +57,35 @@ auto main(int argc, char** argv) -> int {
       version = std::atoi(argv[++i]);
     } else if (arg == "--runs" && i + 1 < argc) {
       runs = std::atoi(argv[++i]);
-    } else if (!arg.starts_with('-') && npos < (int32_t)positional.size()) {
-      positional[npos++] = argv[i];
+    } else if (!arg.starts_with('-')) {
+      positional.push_back(argv[i]);
     } else {
       usage(argv[0]);
     }
   }
-  if (npos != (int32_t)positional.size() || version < 0 || version >= kVersionCount || runs < 1) usage(argv[0]);
+  if (positional.size() < 3 || version < 0 || version >= kVersionCount || runs < 1) usage(argv[0]);
+  const auto output = positional.back();
+  const auto count = (uint32_t)positional.size() - 1;
+  if (count > 2 && !kVersions[version].stitch_many) {
+    println(stderr, "version {} stitches two images only", version);
+    return 1;
+  }
 
-  auto images = std::array{load_image(positional[0]), load_image(positional[1])};
+  auto images = std::vector<ImageView>{};
+  for (auto i = uint32_t{0}; i < count; ++i) images.push_back(load_image(positional[i]));
   auto inputs = place_inputs(kVersions[version], images);
-  const auto stitch = kVersions[version].stitch;
+  const auto stitch = [&] {
+    return count == 2 ? kVersions[version].stitch(inputs.views.data()) : kVersions[version].stitch_many(inputs.views);
+  };
+  const auto free_images = [&] {
+    for (auto& img : images) stbi_image_free(img.buffer);
+  };
 
   // Warm-up run, excluded from timing.
-  auto result = stitch(inputs.views.data());
+  auto result = stitch();
   if (!result) {
     println(stderr, "version {}: no panorama (too few matches or inliers, or no usable projection)", version);
-    stbi_image_free(images[0].buffer);
-    stbi_image_free(images[1].buffer);
+    free_images();
     return 1;
   }
 
@@ -82,21 +95,21 @@ auto main(int argc, char** argv) -> int {
   for (auto r = int32_t{0}; r < runs; ++r) {
     result.reset();  // not timed, and lets a version reuse the memory
     const auto t0 = clock::now();
-    result = stitch(inputs.views.data());
+    result = stitch();
     const auto t1 = clock::now();
     const auto ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
     total_ms += ms;
     min_ms = std::min(min_ms, ms);
   }
-  println(stdout, "version {}: {}x{} + {}x{} -> {}x{}, avg {:.3f} ms, min {:.3f} ms over {} runs",
-          version, images[0].width, images[0].height, images[1].width, images[1].height,
-          result->width, result->height, total_ms / runs, min_ms, runs);
+  auto sizes = std::string{};
+  for (const auto& img : images) sizes += std::format("{}{}x{}", sizes.empty() ? "" : " + ", img.width, img.height);
+  println(stdout, "version {}: {} -> {}x{}, avg {:.3f} ms, min {:.3f} ms over {} runs", version, sizes, result->width,
+          result->height, total_ms / runs, min_ms, runs);
 
-  const auto ok = save(positional[2], *result);
-  stbi_image_free(images[0].buffer);
-  stbi_image_free(images[1].buffer);
+  const auto ok = save(output, *result);
+  free_images();
   if (!ok) {
-    println(stderr, "failed to write {}", positional[2]);
+    println(stderr, "failed to write {}", output);
     return 1;
   }
   return 0;

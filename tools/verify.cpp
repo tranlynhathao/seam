@@ -5,17 +5,18 @@
 // Sources and references:
 //   - None.
 
-//   build/verify <image_a> <image_b>
+//   build/verify <image_a> <image_b> [<image_c> ...]
 //
 // Versions are meant to match V0 byte for byte. Prints one line per version and
-// exits with 1 if any differs.
+// exits with 1 if any differs. With more than two images (left to right), only
+// the versions that stitch more than two are compared.
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "image_io.h"
 
 #include <algorithm>
-#include <array>
 #include <cstdlib>
+#include <vector>
 
 #include "print.h"
 #include "versions.h"
@@ -52,18 +53,23 @@ auto compare(int32_t version, const std::optional<OwnedImage>& expected, const s
 }  // namespace
 
 auto main(int argc, char** argv) -> int {
-  if (argc != 3) {
-    println(stderr, "usage: {} <image_a> <image_b>", argv[0]);
+  if (argc < 3) {
+    println(stderr, "usage: {} <image_a> <image_b> [<image_c> ...]", argv[0]);
     return 1;
   }
-  auto images = std::array{load_image(argv[1]), load_image(argv[2])};
-  const auto expected = kVersions[0].stitch(images.data());
+  auto images = std::vector<ImageView>{};
+  for (auto i = int32_t{1}; i < argc; ++i) images.push_back(load_image(argv[i]));
+  const auto many = images.size() > 2;
+  const auto expected = many ? kVersions[0].stitch_many(images) : kVersions[0].stitch(images.data());
   auto ok = true;
+  auto compared = uint32_t{0};
   for (auto v = int32_t{1}; v < kVersionCount; ++v) {
+    if (many && !kVersions[v].stitch_many) continue;
     auto inputs = place_inputs(kVersions[v], images);
-    ok &= compare(v, expected, kVersions[v].stitch(inputs.views.data()));
+    ok &= compare(v, expected, many ? kVersions[v].stitch_many(inputs.views) : kVersions[v].stitch(inputs.views.data()));
+    ++compared;
   }
-  if (kVersionCount == 1) println(stdout, "only V0 was built; nothing to compare");
+  if (compared == 0) println(stdout, "no version but V0 was built for these images; nothing to compare");
   for (auto& image : images) stbi_image_free(image.buffer);
   return ok ? 0 : 1;
 }

@@ -1732,6 +1732,93 @@ fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) grou
 /** The warping kernel, which V1 to V4 also use: their warp_blend_kernel. */
 export const warpShader = warp;
 
+// More than two images: blend_pixel_many (src/mosaic.h) for every canvas pixel.
+// The images lie one after the other in one buffer, `slot` words apart. Each
+// image k sees the canvas ray through its matrix (View, MosaicMapping's
+// to_pixel) and adds its sample times its weight and gain, in V0's order.
+const warpMany = (P) => /* wgsl */ `
+struct Many {
+  width: u32,    // of the canvas
+  height: u32,
+  x0: i32,
+  y0: i32,
+  n: u32,        // images
+  w: u32,        // of each image
+  h: u32,
+  slot: u32,     // words from one image to the next
+  f: f32,
+  inf: f32,      // +infinity, see k()
+}
+struct View {
+  m0: vec4f,     // the matrix's rows; m0.w is the image's gain
+  m1: vec4f,
+  m2: vec4f,
+}
+@group(0) @binding(0) var<uniform> job: Many;
+@group(0) @binding(1) var<storage, read> images: array<u32>;
+@group(0) @binding(2) var<storage, read> views: array<View>;
+@group(0) @binding(3) var<storage, read> trig: array<f32>;   // sin per column, then cos
+@group(0) @binding(4) var<storage, read_write> canvas: array<u32>;
+
+const MIN_DEPTH = ${P.minDepth};
+
+fn item(gid: vec3u, groups: vec3u, group_size: u32) -> u32 {
+  return gid.y * (groups.x * group_size) + gid.x;
+}
+fn k(x: f32) -> f32 { return min(x, job.inf); }
+fn k3(x: vec3f) -> vec3f { return min(x, vec3f(job.inf)); }
+fn row(m: vec3f, v: vec3f) -> f32 { return k(k(m.x * v.x) + k(m.y * v.y)) + k(m.z * v.z); }
+fn rgb(p: u32) -> vec3f { return vec3f(f32(p & 0xffu), f32((p >> 8u) & 0xffu), f32((p >> 16u) & 0xffu)); }
+fn inside(w: u32, h: u32, p: vec2f) -> bool {
+  return p.x >= 0.0 && p.y >= 0.0 && p.x <= f32(w - 1u) && p.y <= f32(h - 1u);
+}
+fn edge_distance(w: u32, h: u32, p: vec2f) -> f32 {
+  return k(min(min(p.x, p.y), min(k(f32(w - 1u) - p.x), k(f32(h - 1u) - p.y)))) + 1.0;
+}
+${exactDivision}
+// sample_bilinear of the image starting at word base.
+fn bilinear(base: u32, q: vec2f) -> vec3f {
+  let x0 = u32(q.x); let y0 = u32(q.y);
+  let x1 = min(x0 + 1u, job.w - 1u); let y1 = min(y0 + 1u, job.h - 1u);
+  let fx = q.x - f32(x0); let fy = q.y - f32(y0);
+  let p00 = rgb(images[base + y0 * job.w + x0]); let p10 = rgb(images[base + y0 * job.w + x1]);
+  let p01 = rgb(images[base + y1 * job.w + x0]); let p11 = rgb(images[base + y1 * job.w + x1]);
+  let top = k3(p00 + k3(fx * (p10 - p00)));
+  let bottom = k3(p01 + k3(fx * (p11 - p01)));
+  return k3(top + k3(fy * (bottom - top)));
+}
+@compute @workgroup_size(${PIXEL_GROUP})
+fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  let i = item(gid, groups, ${u(PIXEL_GROUP)});
+  if (i >= job.width * job.height) { return; }
+  let cx = i % job.width;
+  let cy = i / job.width;
+  let ray = vec3f(trig[cx], div(f32(i32(cy) + job.y0), job.f), trig[job.width + cx]);
+
+  var acc = vec3f(0.0);
+  var weights = 0.0;
+  for (var j = 0u; j < job.n; j++) {
+    let v = views[j];
+    let q = vec3f(row(v.m0.xyz, ray), row(v.m1.xyz, ray), row(v.m2.xyz, ray));
+    if (!(q.z > MIN_DEPTH)) { continue; }
+    let p = vec2f(div(q.x, q.z), div(q.y, q.z));
+    if (!inside(job.w, job.h, p)) { continue; }
+    let px = bilinear(j * job.slot, p);
+    let wt = edge_distance(job.w, job.h, p);
+    let wg = k(wt * v.m0.w);
+    acc = k3(acc + k3(wg * px));
+    weights = k(weights + wt);
+  }
+  if (weights == 0.0) {
+    canvas[i] = 0u;
+    return;
+  }
+  let mean = vec3f(div(acc.x, weights), div(acc.y, weights), div(acc.z, weights));
+  let c = vec3u(clamp(mean + 0.5, vec3f(0.0), vec3f(255.0)));
+  canvas[i] = c.x | (c.y << 8u) | (c.z << 16u) | 0xff000000u;
+}
+`;
+
 /** Every V5 shader's source for the parameters P. */
 export function shaderSources(P) {
   return {
@@ -1748,5 +1835,6 @@ export function shaderSources(P) {
     count: count(P),
     best: best(P),
     warp: warp(P),
+    warpMany: warpMany(P),
   };
 }
