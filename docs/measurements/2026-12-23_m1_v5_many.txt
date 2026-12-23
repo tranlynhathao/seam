@@ -1,0 +1,22 @@
+# node web/test/many.mjs build/many-sets --runs 3, Apple M1, macOS 26.7.5, node v26.11.1, webgpu 0.6.2, 2026-12-23 00:34 UTC
+# sets: pan4, exposure5, portrait3 from web/test/views.sh; old-<size> = img7 img8 img9 img3 img4, port-<size> = img10 to img15, each with the native V0's panorama
+adapter: apple metal-3 Metal driver on macOS Version 26.7.5 (Build 25G5511b)
+exposure5: 5 images -> 1977x721; V0 (wasm) 266.8 ms best of 3; vs native: OK, 0 of 4276251 bytes differ
+  V5 OK 39.2 ms best of 3; 73 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 24.3, CPU: refits + cameras + gains 3.5, GPU: warp + blend (+ readback) 7.8
+old-large: 5 images -> 9934x2225; V0 (wasm) 3578.2 ms best of 3; vs native: OK, 0 of 66309450 bytes differ
+  V5 OK 327.2 ms best of 3; 73 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 170.9, CPU: refits + cameras + gains 19.8, GPU: warp + blend (+ readback) 105.5
+old-medium: 5 images -> 4968x1112; V0 (wasm) 979.0 ms best of 3; vs native: OK, 0 of 16573248 bytes differ
+  V5 OK 100.6 ms best of 3; 73 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 61.1, CPU: refits + cameras + gains 5.7, GPU: warp + blend (+ readback) 26.9
+old-small: 5 images -> 3313x742; V0 (wasm) 482.7 ms best of 3; vs native: OK, 0 of 7374738 bytes differ
+  V5 OK 58.1 ms best of 3; 73 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 40.0, CPU: refits + cameras + gains 2.9, GPU: warp + blend (+ readback) 12.3
+pan4: 4 images -> 1980x745; V0 (wasm) 577.0 ms best of 3; vs native: OK, 0 of 4425300 bytes differ
+  V5 OK 49.1 ms best of 3; 55 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 37.9, CPU: refits + cameras + gains 2.7, GPU: warp + blend (+ readback) 7.0
+port-large: 6 images -> 10572x2235; V0 (wasm) 3520.7 ms best of 3; vs native: OK, 0 of 70885260 bytes differ
+  V5 OK 416.5 ms best of 3; 91 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 165.4, CPU: refits + cameras + gains 50.6, GPU: warp + blend (+ readback) 129.8
+port-medium: 6 images -> 5287x1118; V0 (wasm) 1047.0 ms best of 3; vs native: OK, 0 of 17732598 bytes differ
+  V5 OK 112.0 ms best of 3; 91 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 63.2, CPU: refits + cameras + gains 7.8, GPU: warp + blend (+ readback) 32.6
+port-small: 6 images -> 3525x746; V0 (wasm) 530.4 ms best of 3; vs native: OK, 0 of 7888950 bytes differ
+  V5 OK 68.6 ms best of 3; 91 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 45.6, CPU: refits + cameras + gains 4.3, GPU: warp + blend (+ readback) 14.9
+portrait3: 3 images -> 1259x1387; V0 (wasm) 266.1 ms best of 3; vs native: OK, 0 of 5238699 bytes differ
+  V5 OK 35.6 ms best of 3; 37 launches, 2 waits; GPU: stages 1 to 5, every pair (+ readback) 24.1, CPU: refits + cameras + gains 4.6, GPU: warp + blend (+ readback) 8.0
+exit 0

@@ -1,6 +1,6 @@
 # V5 in CUDA
 
-V5 was written after the course, for the web version first, then brought back to CUDA in `src/v5.cu`. It is not part of the course project. It keeps V0's methods and parameters, and its keypoints, matches, homography and panorama are V0's, byte for byte: `build/verify` reports 0 bytes different on all nine sample pairs.
+V5 was written after the course, for the web version first, then brought back to CUDA in `src/v5.cu`. It is not part of the course project. It keeps V0's methods and parameters, and its keypoints, matches, homography and panorama are V0's, byte for byte: `build/verify` reports 0 bytes different on all nine sample pairs, and on the nine sequences of three to six photos below.
 
 ## What it changes from V4
 
@@ -65,7 +65,39 @@ On the 4K pair, V5 spends 7.98 ms uploading the two photos and 6.66 ms downloadi
 
 Registers, stack and shared memory of each kernel are at the end of the log (`cuobjdump -res-usage`).
 
+## More than two images
+
+`stitch_v5_many` stitches three or more photos of one size, taken left to right, into V0's panorama (`stitch_v0_many`, in `src/mosaic.h`). It still waits for the GPU twice.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/many-pipeline.dark.svg">
+  <img src="diagrams/many-pipeline.light.svg" width="880" alt="Two lanes, GPU and CPU. The CPU sends the photos, left to right, to the GPU, which runs stages 1 to 5 for every neighbour pair at once and returns one homography per pair. The CPU refits each pair with V0's code, then finds the cameras by bundle adjustment and sets up the cylinder. It sends the mapping to the GPU, which warps and blends every photo, each scaled by its exposure gain, into the panorama, checked byte for byte against V0.">
+</picture>
+
+- **Every pair queued at once.** All photos are uploaded on the second stream, each with its own event. Stages 1 to 5 of each neighbour pair are queued on the default stream after them, and each pair writes its RANSAC result to its own slot. The CPU waits once for all of them. A photo inside the sequence goes through stages 1 to 3 twice, once in each of its pairs.
+- **Cameras on the CPU.** The CPU refits each pair's best hypothesis, as V0 does, then runs V0's code: one focal length and a rotation per photo from the homographies, bundle adjustment, levelling and the cylindrical canvas.
+- **Exposure gains on the GPU.** V0 samples the canvas every 8 pixels and, for each pair of photos, counts the samples where both cover it and sums their luma. One thread per sample does this, adding to shared memory first and then to 64-bit counters. The sums are integers, so their order doesn't matter. A single thread then solves the small system with V0's code (`solve_gains`), in double precision. CUDA rounds `+ - * /` and `sqrt` correctly and `-fmad=false` keeps them unfused, so the gains have V0's bits. With more than 16 photos, the CPU finds the gains instead.
+- **One warp for every photo.** Each thread blends one pixel from every photo that covers it (`blend_pixel_many`), in the same four bands as with two photos.
+
+For six 4K photos, an earlier build that found the gains on the CPU spent 42.3 ms in stage 6a and 69.2 ms end to end (`build/profile_gpu`, at the end of the log). With the gains on the GPU, stage 6a takes 3.7 ms and the run 30.3 ms.
+
+From [`measurements/2026-12-23_t4_cuda_v5_many.txt`](measurements/2026-12-23_t4_cuda_v5_many.txt): CUDA 13.0, driver 580.82, g++ 13.3. `build/stitch --runs 20` for V5 and `--runs 3` for V0, average per run in ms:
+
+| Photos | Size | Panorama | V0 | V5 | V0 / V5 |
+| --- | --- | --- | ---: | ---: | ---: |
+| Old Québec, 5 | 1280×720 | 3313×742 | 1232.5 | 9.01 | 137 |
+| Port of Québec, 6 | 1280×720 | 3525×746 | 1072.6 | 10.76 | 100 |
+| Old Québec, 5 | 1920×1080 | 4968×1112 | 2131.6 | 14.23 | 150 |
+| Port of Québec, 6 | 1920×1080 | 5287×1118 | 2584.5 | 12.20 | 212 |
+| Old Québec, 5 | 3840×2160 | 9934×2225 | 9040.5 | 30.09 | 300 |
+| Port of Québec, 6 | 3840×2160 | 10572×2235 | 9092.6 | 33.29 | 273 |
+
+The photos are listed in `test-images/SOURCES.md`. `build/verify` also passes on the three synthetic sequences of `web/test/views.sh`, and V1 to V5 still give V0's panorama on the nine pairs.
+
+`build/profile_gpu` takes more than two images too. For the six 4K photos, uploading them takes 12.2 ms and detection 11.0 ms. The warp and the download of the 71 MB panorama overlap and take 6.3 ms.
+
 ## Caveats
 
 - The T4 was a cloud machine. Its copy speed and clocks vary between machines, so compare V4 and V5 within one log, not across logs.
+- Each log comes from one Colab session; the two-image V4 and V5 numbers above (2026-12-20) and the sequences (2026-12-23) were measured on different machines.
 - `notebooks/profile.ipynb` builds the course project's repository, which has no V5. These numbers come from `build/stitch` and `build/profile_gpu` built from this repository.

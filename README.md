@@ -1,8 +1,8 @@
 # Panorama stitching on the GPU
 
-Stitches two overlapping photos taken from the same spot into one panorama: features, matching, a homography by RANSAC, then warping and blending. It runs in the browser, every version from the sequential V0 to the CUDA versions V1 to V4 ported to WebGPU and a V5 built for the browser, and as CUDA programs, V5 included.
+Stitches overlapping photos taken from the same spot into one panorama: features, matching, a homography by RANSAC, then warping and blending. Two photos run on every version; three or more, left to right, on V0 and V5, which also find each photo's camera by bundle adjustment and evens out their exposure. It runs in the browser, every version from the sequential V0 to the CUDA versions V1 to V4 ported to WebGPU and a V5 built for the browser, and as CUDA programs, V5 included.
 
-**Try it:** [tranlynhathao.github.io/seam](https://tranlynhathao.github.io/seam/). Pick a sample pair or two of your own photos. They stay on your device; nothing is uploaded.
+**Try it:** [tranlynhathao.github.io/seam](https://tranlynhathao.github.io/seam/). Pick a sample scene, or two photos or more of your own. They stay on your device; nothing is uploaded.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/web-pipeline.dark.svg">
@@ -21,7 +21,7 @@ This repository started from our CSC14120 Parallel Programming final project (se
 | `src/` | the stitcher in C++ and CUDA: V0 to V5, shared by the web version |
 | `tools/` | verification, profiling and illustration programs for the CUDA versions |
 | `notebooks/` | the profiling notebook (Google Colab) |
-| `test-images/` | three sample pairs at 1280, 1920 and 3840 px; credits in `SOURCES.md` |
+| `test-images/` | three sample pairs and two longer sequences at 1280, 1920 and 3840 px; credits in `SOURCES.md` |
 | `docs/` | how the web version and the CUDA V5 work, the diagram, and the measurements behind their numbers |
 
 ## The web version
@@ -48,6 +48,15 @@ npm run test:gpu -- small medium large --runs 3                  # V1 to V5 agai
 ```
 
 `test:gpu` runs V1 to V5 in Node through Dawn (npm package `webgpu`) and compares each stage of each with V0; `--versions v2,v4` picks some. Each version's line should say `OK`; the command exits with 1 otherwise.
+
+For more than two photos, after `build_native.sh`:
+
+```sh
+web/test/views.sh build/many-sets                 # synthetic sequences and the native V0's panoramas
+node web/test/many.mjs build/many-sets --runs 3   # WebAssembly V0 and V5 against them, needs a GPU
+```
+
+`views.sh` makes three sequences of views of one photo through a camera turned about its centre, so their answer is known. `many.mjs` also takes a folder of your own, `<set>/1.jpg, 2.jpg, ...` with the native V0's panorama as `<set>.png`.
 
 ## The CUDA versions
 
@@ -83,10 +92,10 @@ The programs are written to `build/`:
 ### Run
 
 ```sh
-./build/stitch <left_image> <right_image> <output_image> --version <0|1|2|3|4|5> [--runs N]
+./build/stitch <left_image> <right_image> [<image> ...] <output_image> --version <0|1|2|3|4|5> [--runs N]
 ```
 
-- **Images:** the right image is warped onto the left one's frame. The output can be `.png`, `.jpg` or `.bmp`.
+- **Images:** the right image is warped onto the left one's frame. Three or more images, of one size and left to right, are stitched onto a cylinder by V0 and V5 only. The output can be `.png`, `.jpg` or `.bmp`.
 - **`--runs N`:** repeats the stitching N times and reports the average and minimum (default 5), after one untimed warm-up. Loading and saving are excluded.
 
 | Version |                                         |
@@ -110,16 +119,22 @@ writes `pano.jpg`, 1667×742, the same for every version, and prints one line wi
 version 4: 1280x720 + 1280x720 -> 1667x742, avg ... ms, min ... ms over 5 runs
 ```
 
-If the photos don't overlap enough, it prints `no panorama` and exits with 1.
+If the photos don't overlap enough, it prints `no panorama` and exits with 1. With more photos:
 
-`test-images/` has three pairs (`img1`+`img2`, `img3`+`img4`, `img5`+`img6`; the odd one is the left image) in `small`, `medium` and `large`.
+```sh
+./build/stitch test-images/large/img{10,11,12,13,14,15}.jpg port.jpg --version 5
+```
+
+writes the port of Québec, 10572×2235, from six 4K photos.
+
+`test-images/` has three pairs (`img1`+`img2`, `img3`+`img4`, `img5`+`img6`; the odd one is the left image) in `small`, `medium` and `large`. It also has two sequences for more than two photos: `img7 img8 img9 img3 img4` and `img10` to `img15`, left to right. `test-images/SOURCES.md` lists where every photo comes from.
 
 ### Verify and profile
 
 ```sh
-./build/verify <left_image> <right_image>
+./build/verify <left_image> <right_image> [<image> ...]
 ./build/profile_v0 <left_image> <right_image> [--runs N]
-./build/profile_gpu <left_image> <right_image> --version N [--runs N] [--csv PREFIX]
+./build/profile_gpu <left_image> <right_image> [<image> ...] --version N [--runs N] [--csv PREFIX]
 nsys profile --trace=cuda,nvtx -o trace ./build/profile_gpu <left_image> <right_image> --version N --nsys
 ```
 

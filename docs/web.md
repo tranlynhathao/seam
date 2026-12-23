@@ -99,6 +99,42 @@ Detection is most of V0's time, and it grows with the number of corners: pair 1,
 
 These are the WebGPU versions on an M1. The CUDA versions run on an NVIDIA GPU, where launches and waits cost less, so their ratios differ: V5 against V4 in CUDA is in [`cuda-v5.md`](cuda-v5.md).
 
+## More than two photos
+
+V0 and V5 also stitch three or more photos of one size, taken left to right (the demo takes up to twelve). V1 to V4 stay two-photo ports of the course project. In the demo, the sample scenes "Old Québec" (5 photos) and "Port of Québec" (6) use this path, and so do three or more photos of your own.
+
+V0 runs `stitch_v0_many` from `src/mosaic.h`: stages 1 to 5 for every neighbour pair, then one focal length and a rotation per photo from the homographies, refined by bundle adjustment and levelled, a cylindrical canvas, Brown and Lowe's exposure gains, and a blend weighted by each photo's distance to its edge. V5's `runMany` follows CUDA V5's plan ([`cuda-v5.md`](cuda-v5.md#more-than-two-images)), still with two waits:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/many-pipeline.dark.svg">
+  <img src="diagrams/many-pipeline.light.svg" width="880" alt="Two lanes, GPU and CPU. The CPU sends the photos, left to right, to the GPU, which runs stages 1 to 5 for every neighbour pair at once and returns one homography per pair. The CPU refits each pair with V0's code, then finds the cameras by bundle adjustment and sets up the cylinder. It sends the mapping to the GPU, which warps and blends every photo, each scaled by its exposure gain, into the panorama, checked byte for byte against V0.">
+</picture>
+
+The diagram holds for both builds. It leaves out where the exposure gains are found: here in WebAssembly with the cameras, and on the GPU in CUDA V5.
+
+- **One buffer of photos.** Every photo goes in one storage buffer, each at an offset aligned to 256 bytes. The passes of each pair bind their two photos there.
+- **Every pair in one command buffer.** Stages 1 to 5 of each pair are encoded one pair after another, and each pair's result is copied to its own slot before the next pair reuses the buffers. A photo inside the sequence goes through stages 1 to 3 twice, once in each of its pairs.
+- **Cameras and gains in WebAssembly.** The page refits each pair and runs V0's cameras, canvas and gains. CUDA V5 finds the gains on the GPU. Here, WGSL has no double precision to solve for them with V0's bits, and reading the sums back would add a third wait.
+- **One warp for every photo.** The `warpMany` shader blends every photo that covers a pixel, with the same `div()` and `k()` as the two-photo warp.
+
+`web/test/many.mjs` checks, for each sequence, that the WebAssembly V0 writes the native V0's panorama. It also checks that V5 gives V0's correspondences and homography for every pair, its cameras, canvas and gains (as float bits), and its panorama.
+
+`node web/test/many.mjs build/many-sets --runs 3` on the same M1, on 2026-12-23: [`measurements/2026-12-23_m1_v5_many.txt`](measurements/2026-12-23_m1_v5_many.txt). Fastest of three runs, in milliseconds. Every sequence matched byte for byte.
+
+| Photos | Size | Panorama | V0 | V5 | V0 / V5 |
+| --- | --- | --- | ---: | ---: | ---: |
+| Old Québec, 5 | 1280×720 | 3313×742 | 482.7 | 58.1 | 8.3 |
+| Port of Québec, 6 | 1280×720 | 3525×746 | 530.4 | 68.6 | 7.7 |
+| Old Québec, 5 | 1920×1080 | 4968×1112 | 979.0 | 100.6 | 9.7 |
+| Port of Québec, 6 | 1920×1080 | 5287×1118 | 1047.0 | 112.0 | 9.3 |
+| Old Québec, 5 | 3840×2160 | 9934×2225 | 3578.2 | 327.2 | 10.9 |
+| Port of Québec, 6 | 3840×2160 | 10572×2235 | 3520.7 | 416.5 | 8.5 |
+| `pan4`, 4 | 1280×720 | 1980×745 | 577.0 | 49.1 | 11.8 |
+| `exposure5`, 5 | 1280×720 | 1977×721 | 266.8 | 39.2 | 6.8 |
+| `portrait3`, 3 | 720×1280 | 1259×1387 | 266.1 | 35.6 | 7.5 |
+
+`pan4`, `exposure5` and `portrait3` are views of one photo through a camera turned about its centre (`web/test/views.sh`, `tools/make_views.cpp`); `exposure5` also changes each view's brightness. The page's steps in WebAssembly take 2.7 to 50.6 ms of each run and grow with the canvas, mostly in sampling the gains.
+
 ## Browser support
 
 V1 to V5 need WebGPU: recent Chrome, Edge and Safari have it, and Firefox on Windows. Elsewhere the page runs V0 only and says so. V5's GPU times per stage need the `timestamp-query` feature; without it the page shows its CPU steps and total only.
