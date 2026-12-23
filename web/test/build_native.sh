@@ -19,5 +19,5 @@ FLAGS="-std=c++20 -O3 -ffp-contract=off -Wall -Wextra -pedantic"
 mkdir -p build generated
 $CXX $FLAGS -Isrc -o build/gen_brief_pattern tools/gen_brief_pattern.cpp
 build/gen_brief_pattern generated/brief_pattern.h
-$CXX $FLAGS -Isrc -Igenerated -isystem vendor -o build/stitch_v0 src/main.cpp src/v0.cpp
+$CXX $FLAGS -Isrc -Igenerated -isystem vendor -o build/stitch_v0 src/main.cpp src/v0.cpp src/rectangle.cpp
 $CXX $FLAGS -Isrc -Igenerated -isystem vendor -o build/make_views tools/make_views.cpp

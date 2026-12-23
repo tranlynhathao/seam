@@ -44,7 +44,8 @@ fi
 
 $CXX $CXXFLAGS $INCLUDES -c -o build/main.o src/main.cpp
 $CXX $CXXFLAGS $INCLUDES -c -o build/v0.o src/v0.cpp
-$LINK -o build/stitch build/main.o build/v0.o $CUDA_OBJS
+$CXX $CXXFLAGS $INCLUDES -c -o build/rectangle.o src/rectangle.cpp
+$LINK -o build/stitch build/main.o build/v0.o build/rectangle.o $CUDA_OBJS
 
 # Compare every version with V0: build/verify <image_a> <image_b>
 $CXX $CXXFLAGS $INCLUDES -c -o build/verify.o tools/verify.cpp

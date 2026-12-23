@@ -296,6 +296,34 @@ inline constexpr auto kGainSampleStep = uint32_t{8};
 // A canvas larger than this times the images' total area is treated as failed.
 inline constexpr auto kMaxMosaicScale = 2.0f;
 
+// ---- Rectangling (src/rectangle.cpp), after He, Chang and Sun 2013 ----------
+// The seams and the mesh are found on a copy shrunk by a whole factor to at most
+// kRectWorkPixels; the panorama is then warped at full size.
+inline constexpr auto kRectWorkPixels = uint64_t{1} << 20;
+// Seam energy: the sum of luma differences across the pixel, horizontally and
+// vertically; a pixel the photos don't cover costs kRectEmptyEnergy, and each
+// pixel a seam duplicates kRectSeamPenalty more, so seams spread out.
+inline constexpr auto kRectEmptyEnergy = int64_t{1} << 40;
+inline constexpr auto kRectSeamPenalty = uint32_t{1024};
+// Mesh: about kRectQuads quads, close to square.
+inline constexpr auto kRectQuads = 400.0;
+// Energy weights of line preservation and of the boundary, against shape
+// preservation (weight 1); kRectIterations alternations of mesh and rotations.
+inline constexpr auto kRectLineWeight = 100.0;
+inline constexpr auto kRectBoundaryWeight = 1e8;
+inline constexpr auto kRectIterations = uint32_t{10};
+// Lines share one rotation per kRectLineBins orientations.
+inline constexpr auto kRectLineBins = uint32_t{50};
+// Line detection on the shrunk copy: pixels whose squared 2x2 gradient (luma
+// differences summed over two pixels) exceeds kLineGradient2 and whose level
+// line is within the angle whose cosine is kLineAngleCos of the region's. A
+// region becomes a line when it is at least kLineMinLength px long and fills at
+// least kLineMinDensity of its rectangle.
+inline constexpr auto kLineGradient2 = int32_t{110};
+inline constexpr auto kLineAngleCos = 0.92387953251128674;  // cos(22.5 degrees)
+inline constexpr auto kLineMinLength = 16.0;
+inline constexpr auto kLineMinDensity = 0.7;
+
 // ---- Numerical tolerances (stages 5 and 6, single precision) ---------------
 
 // A projected point with w (or a ray with z) at or below this is behind the

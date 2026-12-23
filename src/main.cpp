@@ -24,14 +24,16 @@
 #include "common.h"
 #include "frame.h"
 #include "print.h"
+#include "rectangle.h"
 #include "versions.h"
 
 [[noreturn]] static auto usage(std::string_view prog) -> void {
   println(stderr,
           "usage: {} <image_1> <image_2> [<image_3> ...] <output_image> "
-          "--version <0..{}> [--runs N] [--crop]\n"
+          "--version <0..{}> [--runs N] [--crop | --rectangle]\n"
           "Images go from left to right. More than two need a version that stitches them (V0, V5).\n"
-          "--crop: write the largest rectangle that the photos cover, not the whole canvas.",
+          "--crop: write the largest rectangle that the photos cover, not the whole canvas.\n"
+          "--rectangle: warp the panorama to fill its bounding rectangle (He, Chang and Sun 2013).",
           prog, kVersionCount - 1);
   std::exit(1);
 }
@@ -53,6 +55,7 @@ auto main(int argc, char** argv) -> int {
   auto version = int32_t{-1};
   auto runs = int32_t{5};
   auto crop = false;
+  auto rectangle = false;
 
   for (auto i = int{1}; i < argc; ++i) {
     const auto arg = std::string_view{argv[i]};
@@ -62,6 +65,8 @@ auto main(int argc, char** argv) -> int {
       runs = std::atoi(argv[++i]);
     } else if (arg == "--crop") {
       crop = true;
+    } else if (arg == "--rectangle") {
+      rectangle = true;
     } else if (!arg.starts_with('-')) {
       positional.push_back(argv[i]);
     } else {
@@ -69,6 +74,7 @@ auto main(int argc, char** argv) -> int {
     }
   }
   if (positional.size() < 3 || version < 0 || version >= kVersionCount || runs < 1) usage(argv[0]);
+  if (crop && rectangle) usage(argv[0]);
   const auto output = positional.back();
   const auto count = (uint32_t)positional.size() - 1;
   if (count > 2 && !kVersions[version].stitch_many) {
@@ -124,6 +130,24 @@ auto main(int argc, char** argv) -> int {
     println(stdout, "crop: {}x{} at ({}, {}), found in {:.3f} ms", rect.width, rect.height, rect.x, rect.y, ms);
     const auto view = ImageView{.width = result->width, .height = result->height, .buffer = result->buffer.get()};
     result = cropped(view, rect);
+  }
+  if (rectangle) {
+    const auto view = ImageView{.width = result->width, .height = result->height, .buffer = result->buffer.get()};
+    auto report = RectangleReport{};
+    const auto t0 = clock::now();
+    auto filled = rectangled(view, &report);
+    const auto ms = std::chrono::duration<double, std::milli>(clock::now() - t0).count();
+    if (!filled) {
+      println(stderr, "no rectangle: nothing is covered, or the mesh has no solution");
+      free_images();
+      return 1;
+    }
+    println(stdout,
+            "rectangle: {}x{} in {:.1f} ms; at 1/{} ({}x{}): {} seams, {} lines in {} pieces, {}x{} quads; "
+            "{} pixels unfilled, {} clamped",
+            filled->width, filled->height, ms, report.scale, report.work_width, report.work_height, report.seams,
+            report.lines, report.line_pieces, report.mesh_columns, report.mesh_rows, report.unfilled, report.clamped);
+    result = std::move(filled);
   }
   const auto ok = save(output, *result);
   free_images();

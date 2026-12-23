@@ -416,6 +416,25 @@ export class Stitch {
     return { x, y, width: w, height: h };
   }
 
+  /**
+   * A panorama warped onto its bounding rectangle (src/rectangle.cpp), from its
+   * RGB bytes. Null when it can't be done.
+   * @returns {{width: number, height: number, rgb: Uint8Array, report: object} | null}
+   */
+  rectangle(rgb, width, height) {
+    const ptr = this.put(rgb);
+    const out = this.alloc(48);
+    const result = this.x.st_rectangle(ptr, width, height, out);
+    this.free(ptr);
+    const f = this.u32(out, 12).slice();
+    this.free(out);
+    if (!result) return null;
+    const [w, h, scale, workWidth, workHeight, seams, lines, linePieces, meshColumns, meshRows, unfilled, clamped] = f;
+    const pixels = this.u8(result, w * h * 3).slice();
+    this.free(result);
+    return { width: w, height: h, rgb: pixels, report: { scale, workWidth, workHeight, seams, lines, linePieces, meshColumns, meshRows, unfilled, clamped } };
+  }
+
   /** How the GPU's panorama (RGBA bytes) differs from V0's (a pointer to RGB). */
   compare(rgba, rgb, pixels) {
     const ptr = this.put(rgba);

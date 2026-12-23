@@ -38,6 +38,7 @@
 
 #include "../../src/v0.cpp"
 #include "../../src/frame.h"
+#include "../../src/rectangle.cpp"
 
 #define WEB_EXPORT extern "C" EMSCRIPTEN_KEEPALIVE
 
@@ -547,6 +548,26 @@ WEB_EXPORT auto st_crop_rect(const uint8_t *pixels, uint32_t width, uint32_t hei
   out[1] = r.y;
   out[2] = r.width;
   out[3] = r.height;
+}
+
+// A panorama (RGB) warped onto its bounding rectangle (src/rectangle.cpp). out
+// gets the width, the height, then RectangleReport's fields from scale to
+// clamped (the 64-bit counts as their low 32 bits). Null when it can't be done.
+// Release with st_free.
+WEB_EXPORT auto st_rectangle(uint8_t *rgb, uint32_t width, uint32_t height, uint32_t *out) -> uint8_t * {
+  auto report = RectangleReport{};
+  const auto result = rectangled(ImageView{ .width = width, .height = height, .buffer = rgb }, &report);
+  if (!result) return nullptr;
+  const auto bytes = (uint64_t)result->width * result->height * kChannels;
+  auto *copy = (uint8_t *)std::malloc(bytes);
+  if (!copy) return nullptr;
+  std::copy_n(result->buffer.get(), bytes, copy);
+  const auto fields = std::array<uint32_t, 12>{ result->width,       result->height,      report.scale,
+                                                report.work_width,   report.work_height,  report.seams,
+                                                report.lines,        report.line_pieces,  report.mesh_columns,
+                                                report.mesh_rows,    (uint32_t)report.unfilled, (uint32_t)report.clamped };
+  std::copy(fields.begin(), fields.end(), out);
+  return copy;
 }
 
 // ---- More than two images ------------------------------------------------------------
