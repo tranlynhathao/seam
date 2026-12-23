@@ -402,6 +402,20 @@ export class Stitch {
     this.x.st_many_release(which);
   }
 
+  /**
+   * The largest rectangle the photos cover in a panorama (src/frame.h), from
+   * its RGB or RGBA bytes.
+   * @returns {{x: number, y: number, width: number, height: number}} empty if no pixel is covered.
+   */
+  cropRect(pixels, width, height) {
+    const stride = pixels.length / (width * height);
+    const ptr = this.put(pixels);
+    this.x.st_crop_rect(ptr, width, height, stride, this.scratch);
+    this.free(ptr);
+    const [x, y, w, h] = this.u32(this.scratch, 4);
+    return { x, y, width: w, height: h };
+  }
+
   /** How the GPU's panorama (RGBA bytes) differs from V0's (a pointer to RGB). */
   compare(rgba, rgb, pixels) {
     const ptr = this.put(rgba);

@@ -22,14 +22,16 @@
 #include <vector>
 
 #include "common.h"
+#include "frame.h"
 #include "print.h"
 #include "versions.h"
 
 [[noreturn]] static auto usage(std::string_view prog) -> void {
   println(stderr,
           "usage: {} <image_1> <image_2> [<image_3> ...] <output_image> "
-          "--version <0..{}> [--runs N]\n"
-          "Images go from left to right. More than two need a version that stitches them (V0).",
+          "--version <0..{}> [--runs N] [--crop]\n"
+          "Images go from left to right. More than two need a version that stitches them (V0, V5).\n"
+          "--crop: write the largest rectangle that the photos cover, not the whole canvas.",
           prog, kVersionCount - 1);
   std::exit(1);
 }
@@ -50,6 +52,7 @@ auto main(int argc, char** argv) -> int {
   auto positional = std::vector<const char*>{};
   auto version = int32_t{-1};
   auto runs = int32_t{5};
+  auto crop = false;
 
   for (auto i = int{1}; i < argc; ++i) {
     const auto arg = std::string_view{argv[i]};
@@ -57,6 +60,8 @@ auto main(int argc, char** argv) -> int {
       version = std::atoi(argv[++i]);
     } else if (arg == "--runs" && i + 1 < argc) {
       runs = std::atoi(argv[++i]);
+    } else if (arg == "--crop") {
+      crop = true;
     } else if (!arg.starts_with('-')) {
       positional.push_back(argv[i]);
     } else {
@@ -106,6 +111,20 @@ auto main(int argc, char** argv) -> int {
   println(stdout, "version {}: {} -> {}x{}, avg {:.3f} ms, min {:.3f} ms over {} runs", version, sizes, result->width,
           result->height, total_ms / runs, min_ms, runs);
 
+  if (crop) {
+    const auto t0 = clock::now();
+    const auto spans = covered_spans(result->buffer.get(), result->width, result->height);
+    const auto rect = largest_rectangle(spans);
+    const auto ms = std::chrono::duration<double, std::milli>(clock::now() - t0).count();
+    if (rect.width == 0 || rect.height == 0) {
+      println(stderr, "nothing to crop to: no pixel is covered");
+      free_images();
+      return 1;
+    }
+    println(stdout, "crop: {}x{} at ({}, {}), found in {:.3f} ms", rect.width, rect.height, rect.x, rect.y, ms);
+    const auto view = ImageView{.width = result->width, .height = result->height, .buffer = result->buffer.get()};
+    result = cropped(view, rect);
+  }
   const auto ok = save(output, *result);
   free_images();
   if (!ok) {

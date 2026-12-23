@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "../../src/v0.cpp"
+#include "../../src/frame.h"
 
 #define WEB_EXPORT extern "C" EMSCRIPTEN_KEEPALIVE
 
@@ -535,6 +536,17 @@ WEB_EXPORT auto st_compare(const uint8_t *rgba, const uint8_t *rgb, uint32_t pix
   out[0] = bytes;
   out[1] = largest;
   out[2] = differing_pixels;
+}
+
+// The largest rectangle the photos cover in a panorama (src/frame.h): out gets
+// x, y, width and height. Pixels are `stride` bytes apart: 3 for RGB, 4 for RGBA.
+WEB_EXPORT auto st_crop_rect(const uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, uint32_t *out)
+    -> void {
+  const auto r = largest_rectangle(covered_spans(pixels, width, height, stride));
+  out[0] = r.x;
+  out[1] = r.y;
+  out[2] = r.width;
+  out[3] = r.height;
 }
 
 // ---- More than two images ------------------------------------------------------------

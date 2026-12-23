@@ -1012,51 +1012,12 @@ export async function mountPanoramaDemo(root, options = {}) {
 
   const format = () => FORMATS.find((f) => f.value === [...ui.formats].find((i) => i.checked)?.value) ?? FORMATS[0];
 
-  // The part of the panorama that both photos leave no gap in: the largest
-  // rectangle without an empty pixel. Empty pixels are black, but so are the
-  // darkest parts of a photo: a black pixel counts as empty only when black
-  // pixels join it to the canvas edge.
+  // The largest rectangle the photos cover, found by V0's code in WebAssembly
+  // (src/frame.h): an empty pixel is pure black, as the warp leaves it, and the
+  // covered rows of each column are one run. The whole canvas if none is found.
   function coveredRect(p) {
-    const { width: w, height: h, rgb } = p;
-    const n = w * h;
-    const empty = new Uint8Array(n);
-    const stack = new Int32Array(n);
-    let top = 0;
-    const visit = (i) => {
-      if (!empty[i] && !rgb[3 * i] && !rgb[3 * i + 1] && !rgb[3 * i + 2]) {
-        empty[i] = 1;
-        stack[top++] = i;
-      }
-    };
-    for (let x = 0; x < w; ++x) visit(x), visit((h - 1) * w + x);
-    for (let y = 0; y < h; ++y) visit(y * w), visit(y * w + w - 1);
-    while (top) {
-      const i = stack[--top];
-      const x = i % w;
-      if (x > 0) visit(i - 1);
-      if (x < w - 1) visit(i + 1);
-      if (i >= w) visit(i - w);
-      if (i < n - w) visit(i + w);
-    }
-    // Row by row: the height of the filled run ending at each pixel, and the
-    // largest rectangle under that histogram, with a stack of rising heights.
-    const height = new Int32Array(w);
-    const rising = new Int32Array(w + 1);
-    let best = { x: 0, y: 0, width: w, height: h, area: 0 };
-    for (let y = 0; y < h; ++y) {
-      for (let x = 0; x < w; ++x) height[x] = empty[y * w + x] ? 0 : height[x] + 1;
-      let sp = 0;
-      for (let x = 0; x <= w; ++x) {
-        const hx = x < w ? height[x] : 0;
-        while (sp && height[rising[sp - 1]] >= hx) {
-          const hh = height[rising[--sp]];
-          const x0 = sp ? rising[sp - 1] + 1 : 0;
-          if (hh * (x - x0) > best.area) best = { x: x0, y: y - hh + 1, width: x - x0, height: hh, area: hh * (x - x0) };
-        }
-        rising[sp++] = x;
-      }
-    }
-    return best.area ? best : { x: 0, y: 0, width: w, height: h };
+    const r = state.stitch.cropRect(p.rgb, p.width, p.height);
+    return r.width && r.height ? r : { x: 0, y: 0, width: p.width, height: p.height };
   }
 
   // The trim on the print, and its size in the caption.
