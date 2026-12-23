@@ -1,0 +1,97 @@
+# The "AI" edges (web/src/inpaint.js, MI-GAN) on an Apple M1, 2026-12-23
+# Model: migan_pipeline_v2.onnx (SHA-256 6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b), onnxruntime-web 1.31.1, one thread.
+# Quality: node web/test/inpaint.mjs build/inpaint small medium (Node v26.11.1, WebAssembly backend), then
+#   uv run --no-project --python 3.12 --with opencv-python-headless==4.11.0.86 --with lpips==0.1.4 --with torch==2.5.1 --with torchvision==0.20.1 --with 'numpy<2' python web/test/inpaint_score.py build/inpaint
+# Each case: the covered rectangle of one scene's V0 panorama with the empty edges of another scene's panorama hidden (scene names: beach img1-2, quebec img3-4, station img5-6, old img7 img8 img9 img3 img4, port img10-15).
+# Speed: headless Chrome 151 on the M1 (adapter apple metal-3). The chrome-devtools runs were in a browser shared with other sessions, whose GPU process was found busy (a GPU device took 20 to 39 s to get); the Playwright runs, in a browser of their own, give the demo times to go by.
+
+## Test set and painting times (Node, WebAssembly backend; the M1 was shared, so times are an order of magnitude only)
+$ node web/test/inpaint.mjs build/inpaint small medium
+small-beach-quebec: 1949x635, 38251 pixels painted (3.1%), 10 windows in 13.2 s
+small-beach-station: 1949x635, 92207 pixels painted (7.5%), 10 windows in 12.4 s
+small-quebec-station: 1781x698, 91635 pixels painted (7.4%), 10 windows in 12.9 s
+small-quebec-old: 1781x698, 57580 pixels painted (4.6%), 10 windows in 12.9 s
+small-station-old: 1650x629, 49533 pixels painted (4.8%), 10 windows in 13.0 s
+small-station-port: 1650x629, 55884 pixels painted (5.4%), 10 windows in 13.0 s
+small-old-port: 3310x683, 116839 pixels painted (5.2%), 16 windows in 31.6 s
+small-old-beach: 3310x683, 288479 pixels painted (12.8%), 11 windows in 22.0 s
+small-port-beach: 3521x679, 305919 pixels painted (12.8%), 13 windows in 28.4 s
+small-port-quebec: 3521x679, 65449 pixels painted (2.7%), 18 windows in 45.5 s
+medium-beach-quebec: 2901x946, 69650 pixels painted (2.5%), 16 windows in 84.1 s
+medium-beach-station: 2901x946, 182658 pixels painted (6.7%), 16 windows in 34.0 s
+medium-quebec-station: 2673x1047, 184798 pixels painted (6.6%), 16 windows in 30.5 s
+medium-quebec-old: 2673x1047, 114088 pixels painted (4.1%), 15 windows in 29.4 s
+medium-station-old: 2473x944, 97107 pixels painted (4.2%), 13 windows in 28.6 s
+medium-station-port: 2473x944, 111400 pixels painted (4.8%), 14 windows in 29.9 s
+medium-old-port: 4963x1024, 234134 pixels painted (4.6%), 26 windows in 108.2 s
+medium-old-beach: 4963x1024, 631320 pixels painted (12.4%), 18 windows in 87.1 s
+medium-port-beach: 5279x1019, 666579 pixels painted (12.4%), 21 windows in 63.1 s
+medium-port-quebec: 5279x1019, 125151 pixels painted (2.3%), 28 windows in 77.8 s
+
+
+## Scores: PSNR over the painted pixels (dB), LPIPS over the whole image, LPIPS over the painted pixels, for each method
+$ python web/test/inpaint_score.py build/inpaint
+medium-beach-quebec       2.5%  telea 20.50 dB 0.0040 0.0797  ns 20.26 dB 0.0041 0.0794  migan 19.94 dB 0.0020 0.0375
+medium-beach-station      6.7%  telea 17.55 dB 0.0288 0.3636  ns 17.19 dB 0.0295 0.3707  migan 16.71 dB 0.0137 0.1743
+medium-old-beach         12.4%  telea 21.03 dB 0.0402 0.2929  ns 22.18 dB 0.0424 0.3081  migan 19.49 dB 0.0453 0.3446
+medium-old-port           4.6%  telea 28.76 dB 0.0154 0.2200  ns 29.69 dB 0.0164 0.2324  migan 28.83 dB 0.0046 0.0735
+medium-port-beach        12.4%  telea 22.54 dB 0.0443 0.3337  ns 25.12 dB 0.0465 0.3496  migan 23.99 dB 0.0359 0.2759
+medium-port-quebec        2.3%  telea 29.04 dB 0.0015 0.0320  ns 28.94 dB 0.0015 0.0311  migan 28.29 dB 0.0013 0.0273
+medium-quebec-old         4.1%  telea 25.41 dB 0.0117 0.2111  ns 25.27 dB 0.0124 0.2232  migan 25.40 dB 0.0056 0.1045
+medium-quebec-station     6.6%  telea 24.67 dB 0.0240 0.3002  ns 24.02 dB 0.0260 0.3267  migan 24.60 dB 0.0105 0.1364
+medium-station-old        4.2%  telea 24.74 dB 0.0101 0.1802  ns 24.11 dB 0.0110 0.1941  migan 27.32 dB 0.0040 0.0726
+medium-station-port       4.8%  telea 23.89 dB 0.0124 0.1999  ns 23.37 dB 0.0134 0.2146  migan 24.80 dB 0.0058 0.0943
+small-beach-quebec        3.1%  telea 20.18 dB 0.0023 0.0339  ns 19.65 dB 0.0022 0.0335  migan 20.14 dB 0.0014 0.0194
+small-beach-station       7.5%  telea 17.79 dB 0.0228 0.2528  ns 17.43 dB 0.0234 0.2596  migan 17.41 dB 0.0103 0.1129
+small-old-beach          12.8%  telea 21.50 dB 0.0399 0.2809  ns 22.13 dB 0.0415 0.2914  migan 21.61 dB 0.0272 0.1994
+small-old-port            5.2%  telea 29.36 dB 0.0082 0.1068  ns 29.96 dB 0.0087 0.1138  migan 29.90 dB 0.0028 0.0365
+small-port-beach         12.8%  telea 23.42 dB 0.0497 0.3440  ns 24.55 dB 0.0528 0.3634  migan 22.36 dB 0.0399 0.2851
+small-port-quebec         2.7%  telea 29.26 dB 0.0017 0.0266  ns 29.05 dB 0.0018 0.0273  migan 27.42 dB 0.0015 0.0225
+small-quebec-old          4.6%  telea 25.22 dB 0.0105 0.1459  ns 24.92 dB 0.0112 0.1563  migan 24.91 dB 0.0053 0.0735
+small-quebec-station      7.4%  telea 24.95 dB 0.0228 0.2425  ns 24.28 dB 0.0247 0.2622  migan 25.14 dB 0.0100 0.1089
+small-station-old         4.8%  telea 23.69 dB 0.0075 0.0971  ns 23.09 dB 0.0084 0.1077  migan 24.80 dB 0.0031 0.0384
+small-station-port        5.4%  telea 23.77 dB 0.0093 0.1141  ns 23.28 dB 0.0100 0.1208  migan 22.80 dB 0.0040 0.0473
+
+Mean over 20 cases: PSNR over the painted pixels, LPIPS over the whole image, LPIPS over the painted pixels
+  telea   23.86 dB  0.0184  0.1929
+  ns      23.92 dB  0.0194  0.2033
+  migan   23.79 dB  0.0117  0.1142
+Lowest LPIPS over the painted pixels: telea in 1 cases, ns in 0 cases, migan in 19 cases
+
+## Settings compared before choosing: 14 cases built the same way from seven panoramas stitched earlier at 1280 px (the five scenes and two others), with inpaint.js as it was then, which also matched tones locally
+# w512pad: 512 px windows on the panorama mirrored by 128 px (the chosen setting); w1024: 1024 px windows the model sees at half size; w1024pad: the same mirrored by 256 px.
+mean over 14 cases (PSNR over painted pixels, dB; LPIPS whole image; LPIPS over painted pixels):
+  telea      22.94 dB  0.0285  0.2534
+  ns         22.64 dB  0.0294  0.2630
+  w512pad    22.48 dB  0.0163  0.1398
+  w1024      21.83 dB  0.0196  0.1709
+  w1024pad   22.79 dB  0.0193  0.1712
+lowest LPIPS over painted pixels, cases won: {'telea': 0, 'ns': 0, 'w512pad': 14, 'w1024': 0, 'w1024pad': 0}
+# Without the tone match (notone), the rest as w512pad; it was then removed:
+  telea      22.94 dB  0.0285  0.2534
+  w512pad    22.48 dB  0.0163  0.1398
+  notone     22.64 dB  0.0158  0.1372
+lowest LPIPS over painted pixels, cases won: {'telea': 0, 'w512pad': 1, 'notone': 13}
+
+## One 512 px window in headless Chrome, model only (main thread, same window each run)
+webgpu: load 9306 ms, first run 937 ms, 10 runs median 476 ms, min 432, max 1490
+wasm: load 971 ms, first run 3990 ms, 10 runs median 3574 ms, min 3394, max 4175
+webgpu vs wasm output: 7125 of 786432 bytes differ, largest 1
+
+## The demo in headless Chrome, "Quick" then "AI": the page's caption, whose time is the worker's, from the panorama received to the painted one, the model already loaded
+# The first two ran while Node painted a panorama on the CPU.
+beach at 1280: 9 windows, 35.00 s on the GPU, 12% painted
+beach at 1920: 26 windows, 181.51 s on the GPU, 18% painted
+port at 1280: 27 windows, 38.18 s on the GPU, 5% painted
+port at 1920: 29 windows, 30.49 s on the GPU, 5% painted
+# Again, port at 1280 in a new page, with each model call timed in the worker (ms): the first call compiles the shaders.
+port at 1280: 27 windows, 68.04 s on the GPU, 5% painted
+model calls: 21165 1225 879 8094 1227 1551 723 1147 784 7791 1331 904 6396 1498 1972 1704 501 448 498 531 893 632 445 532 431 445 427
+
+## The demo in Playwright's own headless Chromium (375 px wide, light theme), site built by web/site.sh: "Quick" then "AI", in this order in one page
+# The first includes compiling the GPU code; from the click on "AI" to the painted panorama, model download included, it took 13.9 s.
+beach at 1280: 9 windows, 8.17 s on the GPU, 12% painted
+port at 1280: 27 windows, 20.49 s on the GPU, 5% painted
+port at 1920: 29 windows, 18.23 s on the GPU, 5% painted
+beach at 1920: 26 windows, 16.52 s on the GPU, 18% painted
+port at 3840: 63 windows, 40.73 s on the GPU, 4% painted

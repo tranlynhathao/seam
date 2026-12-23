@@ -135,13 +135,14 @@ The diagram holds for both builds. It leaves out where the exposure gains are fo
 
 `pan4`, `exposure5` and `portrait3` are views of one photo through a camera turned about its centre (`web/test/views.sh`, `tools/make_views.cpp`); `exposure5` also changes each view's brightness. The page's steps in WebAssembly take 2.7 to 50.6 ms of each run and grow with the canvas, mostly in sampling the gains.
 
-## Whole, crop or fill
+## Whole, crop, fill or AI
 
-A panorama's canvas has empty black edges where no photo reaches. Under the panorama, the demo offers three choices for them, which also apply to the download:
+A panorama's canvas has empty black edges where no photo reaches. Under the panorama, the demo offers four choices for them, which also apply to the download:
 
 - **Whole:** the whole canvas, edges included.
 - **Crop:** the largest rectangle that the photos cover (`src/frame.h`), found in integers from each column's covered rows. `tools/test_frame.cpp` checks it against brute force.
 - **Fill:** the panorama warped to fill its bounding rectangle, after He, Chang and Sun, [Rectangling panoramic images via warping](https://doi.org/10.1145/2461912.2462004) (SIGGRAPH 2013). Nothing is cut off and nothing is invented: what the corners lacked is made up by stretching the photos near them.
+- **AI:** the empty edges painted by an inpainting model, MI-GAN. The panorama keeps its size and its photos' pixels, and the painted pixels are invented. "Mark painted" tints them.
 
 ![The beach pair before and after Fill. Above, the stitched canvas: the left photo is a rectangle and the right one a taller, slanted quadrilateral, with black around both. Below, the same scene warped to fill the rectangle: the shoreline, horizon and trees keep their shapes, and no black remains.](images/fill-beach.jpg)
 
@@ -156,6 +157,32 @@ Fill is `src/rectangle.cpp`, written for this project from the paper:
 Every step is integer arithmetic, or double precision with `+ − × ÷` and `sqrt` in a fixed order, plus the `*_f` helpers of `geometry.h` for angles. The page runs it in WebAssembly in the V0 worker, and `stitch --rectangle` runs it natively. On the M1, the two give the same bytes, as do builds with clang++ and g++: [`measurements/2026-12-23_m1_rectangle.txt`](measurements/2026-12-23_m1_rectangle.txt). `web/test/v0.mjs` compares the page's Fill with `--rectangle` on every sample pair, at every size.
 
 Fill took 60 ms to 1.4 s natively and 0.1 to 2.6 s in WebAssembly, depending on the panorama's size and on how much of the edge is empty. The M1 was running other work at the time, so these times are only an order of magnitude. Fill runs on the CPU in every version; no GPU version does it. Where a triangle near a corner reaches past the photos, the nearest covered pixel of the column is used. The log counts those pixels: 1,857 of 1.6 million on the beach pair, where the right photo's lower corner is far from the rectangle.
+
+### AI
+
+The model is MI-GAN: Sargsyan, Navasardyan, Xu and Shi, [MI-GAN: A Simple Baseline for Image Inpainting on Mobile Devices](https://github.com/Picsart-AI-Research/MI-GAN) (ICCV 2023). Its code and weights are under the MIT licence. The demo loads its ONNX pipeline, 28 MB, which takes a 512 px image and a mask. It runs through [ONNX Runtime Web](https://onnxruntime.ai) (MIT): on the GPU through WebGPU when the browser has it, else on the CPU in WebAssembly. The model and the runtime are downloaded only when "AI" is first chosen: 57 MB with WebGPU, 43 MB without. A worker of their own runs them (`web/src/ai-worker.js`), so the page stays responsive.
+
+![The beach pair before and after AI. Above, the stitched canvas, with black around the two photos. Below, the same panorama with the black painted: sky and clouds continue above the trees, and the water and shore continue below the right photo.](images/ai-beach.jpg)
+
+The model paints at 512 px, and a panorama is several times larger, so `web/src/inpaint.js` paints it one window at a time:
+
+1. **Empty pixels.** A pixel is empty above its column's first covered pixel or below its last, as for Crop. The empty area is grown by 4 px, to cover the dark rim the warp's interpolation leaves along each photo's border.
+2. **Windows.** The panorama is extended by 128 px of its mirror image on each side. 512 px windows of the extended panorama, every 448 px, are painted in rows, each one that holds an empty pixel. Without the mirror, an edge band has photo on one side only; on the port of Québec, the model then painted the sky above the photos dark.
+3. **Keep and cross-fade.** Each window keeps what it painted of the panorama itself, except within 32 px of a side where another window follows. Where two windows painted the same pixels, the later one fades in over 32 px, so no seam is visible between them.
+
+To measure it, the test set uses real panoramas. A case is the largest rectangle that one scene's panorama covers, where every pixel is a photo's, with the empty edges of another scene's panorama hidden. The model then paints them back, and so do OpenCV's two classical fills, Telea's and its Navier-Stokes based one. The painting is then compared with the hidden pixels (`web/test/inpaint.mjs` and `inpaint_score.py`). On 20 cases at 1280 and 1920 px, where 2 to 13 % of the picture was hidden, the scores were ([`measurements/2026-12-23_m1_inpaint.txt`](measurements/2026-12-23_m1_inpaint.txt)):
+
+| Fill | PSNR of the painted pixels | LPIPS of the painted pixels | Lowest LPIPS |
+| --- | --- | --- | --- |
+| OpenCV Telea | 23.9 dB | 0.193 | 1 case of 20 |
+| OpenCV Navier-Stokes | 23.9 dB | 0.203 | none |
+| MI-GAN | 23.8 dB | 0.114 | 19 cases of 20 |
+
+PSNR, the average error of each pixel, is about the same for the three: none of them knows what was hidden. LPIPS measures how different two images look, with a lower score meaning closer, and MI-GAN's is 41 % lower than Telea's. The classical fills smear the border's colours across the empty area, while the model paints texture: clouds, water, foliage. The one case MI-GAN lost has one of the two largest empty areas, a band along the top of a 1920 px panorama. Mirrored, that band is twice as tall, and the model drew bright streaks into it. The same test chose the settings: 512 px windows on the mirrored panorama did better than 1024 px windows the model sees at half size, with or without the mirror, in all 14 cases compared.
+
+In headless Chrome on the M1, one 512 px window takes 0.48 s on the GPU and 3.6 s on the CPU in WebAssembly, the median of 10 runs; the two results differ by at most 1 in 0.9 % of the bytes. In the demo, with the windows' own work and their way to and from the worker, a window took 0.6 to 0.9 s on the GPU: 8 s for the beach pair at 1280 px (9 windows, the GPU code compiled on the way), 20 s for the six-photo port of Québec at 1280 px (27 windows), and 41 s for the port at 3840 px (63 windows).
+
+Unlike every other step of the demo, AI is not deterministic across devices: the GPU and the CPU round differently. So it is not compared with V0, and none of the byte-for-byte checks apply to it.
 
 ## Browser support
 

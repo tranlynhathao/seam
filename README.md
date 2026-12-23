@@ -32,12 +32,14 @@ Needs [Emscripten](https://emscripten.org) (tested with 6.0.6) and a C++20 compi
 
 ```sh
 web/build.sh             # writes web/dist/stitch.wasm
+npm ci --prefix web      # ONNX Runtime Web, for the "AI" edges
+web/ai.sh                # downloads the inpainting model, checks it and puts both in web/dist/ai/
 python3 -m http.server   # or any static file server, from the repository root
 ```
 
-Then open <http://localhost:8000/web/>. The page needs a server: browsers don't load modules and WebAssembly from `file://`.
+Then open <http://localhost:8000/web/>. The page needs a server: browsers don't load modules and WebAssembly from `file://`. Without `web/ai.sh`, everything but the "AI" edges works.
 
-`web/site.sh` puts the page, its modules, the WebAssembly module and the sample photos in `build/site/`, ready to serve as it is. The [Pages workflow](.github/workflows/pages.yml) runs both scripts and publishes that folder on every push to `main`.
+`web/site.sh` puts the page, its modules, the WebAssembly module, the model and the sample photos in `build/site/`, ready to serve as it is. The [Pages workflow](.github/workflows/pages.yml) runs both scripts and publishes that folder on every push to `main`.
 
 ### Test
 
@@ -57,6 +59,16 @@ node web/test/many.mjs build/many-sets --runs 3   # WebAssembly V0 and V5 agains
 ```
 
 `views.sh` makes three sequences of views of one photo through a camera turned about its centre, so their answer is known. `many.mjs` also takes a folder of your own, `<set>/1.jpg, 2.jpg, ...` with the native V0's panorama as `<set>.png`.
+
+For the "AI" edges, after `web/ai.sh`:
+
+```sh
+node web/test/inpaint.mjs build/inpaint small medium   # hides edges of real panoramas and paints them back
+uv run --no-project --python 3.12 --with opencv-python-headless==4.11.0.86 --with lpips==0.1.4 \
+  --with torch==2.5.1 --with torchvision==0.20.1 --with 'numpy<2' python web/test/inpaint_score.py build/inpaint
+```
+
+The second command scores what was painted against what was hidden, for MI-GAN and for OpenCV's classical fills ([`docs/web.md`](docs/web.md#ai)).
 
 ## The CUDA versions
 
@@ -99,7 +111,7 @@ The programs are written to `build/`:
 - **Images:** the right image is warped onto the left one's frame. Three or more images, of one size and left to right, are stitched onto a cylinder by V0 and V5 only. The output can be `.png`, `.jpg` or `.bmp`.
 - **`--runs N`:** repeats the stitching N times and reports the average and minimum (default 5), after one untimed warm-up. Loading and saving are excluded.
 - **`--crop`:** writes the largest rectangle that the photos cover instead of the whole canvas, with no black edge. It is found on the CPU from the panorama (`src/frame.h`), so every version gives the same crop; the demo's "Crop" runs the same code in WebAssembly.
-- **`--rectangle`:** warps the panorama to fill its bounding rectangle instead, after He, Chang and Sun (2013), and reports what it did; the demo's "Fill". [`docs/web.md`](docs/web.md#whole-crop-or-fill) explains it.
+- **`--rectangle`:** warps the panorama to fill its bounding rectangle instead, after He, Chang and Sun (2013), and reports what it did; the demo's "Fill". [`docs/web.md`](docs/web.md#whole-crop-fill-or-ai) explains it.
 
 | Version |                                         |
 | ------- | --------------------------------------- |
@@ -155,3 +167,4 @@ The course report, which explains V0 and the CUDA versions V1 to V4, is in the c
 - Photos: see [`test-images/SOURCES.md`](test-images/SOURCES.md) (CC BY-SA 3.0 and CC0).
 - [stb_image and stb_image_write](https://github.com/nothings/stb) by Sean Barrett, public domain or MIT.
 - Icons in the demo and the diagram: [Lucide](https://lucide.dev), ISC licence.
+- The "AI" edges: [MI-GAN](https://github.com/Picsart-AI-Research/MI-GAN) by Picsart AI Research, code and weights under the MIT licence, run by [ONNX Runtime Web](https://github.com/microsoft/onnxruntime), MIT licence. Neither is in this repository: `web/ai.sh` fetches them, and `web/ai/` has their licences.
