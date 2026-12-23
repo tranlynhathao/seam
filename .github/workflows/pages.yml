@@ -38,6 +38,13 @@ jobs:
         run: |
           . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           CXX=g++ web/build.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: The inpainting model and ONNX Runtime Web
+        run: |
+          npm ci --prefix web
+          web/ai.sh
       - name: Assemble the site
         run: web/site.sh
       - uses: actions/upload-artifact@v7

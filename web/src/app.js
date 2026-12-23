@@ -27,6 +27,10 @@ const here = (path) => new URL(path, import.meta.url).href;
 const DEFAULTS = {
   wasmUrl: here("../dist/stitch.wasm"),
   workerUrl: here("./v0-worker.js"),
+  // The inpainting worker, and the folder of its model (MI-GAN) and of ONNX
+  // Runtime Web's files, which web/ai.sh puts there.
+  aiWorkerUrl: here("./ai-worker.js"),
+  aiUrl: here("../dist/ai/"),
   // Folder of the sample photos: <samples>/{small,medium,large}/img1.jpg to img15.jpg,
   // 1280, 1920 and 3840 px wide. The page can set it with data-samples.
   samples: here("../../test-images/"),
@@ -139,12 +143,16 @@ const FORMATS = [
   { value: "jpg", label: "JPG", mime: "image/jpeg", quality: 0.92 },
   { value: "webp", label: "WebP", mime: "image/webp", quality: 0.92 },
 ];
+// MI-GAN's ONNX pipeline (github.com/Picsart-AI-Research/MI-GAN, MIT), in the
+// folder aiUrl.
+const AI_MODEL = "migan_pipeline_v2.onnx";
 const EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 // What to do with the canvas's empty edges.
 const EDGES = [
   { value: "whole", label: "Whole" },
   { value: "crop", label: "Crop" },
   { value: "fill", label: "Fill" },
+  { value: "ai", label: "AI" },
 ];
 
 const icon = (name) =>
@@ -172,6 +180,8 @@ export async function mountPanoramaDemo(root, options = {}) {
   opt.thumbs = folder(opt.thumbs);
   opt.wasmUrl = new URL(opt.wasmUrl, document.baseURI).href;
   opt.workerUrl = new URL(opt.workerUrl, document.baseURI).href;
+  opt.aiWorkerUrl = new URL(opt.aiWorkerUrl, document.baseURI).href;
+  opt.aiUrl = folder(opt.aiUrl);
   const id = `pano${++uid}`;
   root.classList.add("pano");
   root.innerHTML = template(id, opt);
@@ -206,6 +216,9 @@ export async function mountPanoramaDemo(root, options = {}) {
     exportBox: $(".pano-export"),
     edges: root.querySelectorAll(`input[name="${id}-edges"]`),
     fill: $(".pano-fill"),
+    mark: $(".pano-painted"),
+    markToggle: $(".pano-painted-toggle"),
+    markInput: $(".pano-painted-toggle input"),
     trimBox: $(".pano-trim-box"),
     formats: root.querySelectorAll(`input[name="${id}-format"]`),
     download: $(".pano-download"),
@@ -237,8 +250,16 @@ export async function mountPanoramaDemo(root, options = {}) {
     plan: [],
     swapped: false,
     trim: null,
-    // The panorama warped to fill its rectangle: a promise, made when first asked for.
+    // The panorama warped to fill its rectangle, and with its empty edges
+    // painted by the model: promises, made when first asked for.
     fill: null,
+    ai: null,
+    aiWorker: null,
+    aiPending: new Map(),
+    // The worker has its model: no download before the next painting.
+    aiLoaded: false,
+    // Which of the two the fill canvas shows.
+    drawn: null,
     labels: false,
     caption: "",
   };
@@ -311,6 +332,7 @@ export async function mountPanoramaDemo(root, options = {}) {
   ui.download.addEventListener("click", download);
   ui.swap.addEventListener("click", swapPhotos);
   ui.edges.forEach((input) => input.addEventListener("change", showEdges));
+  ui.markInput.addEventListener("change", showEdges);
   ui.formats.forEach((input) => input.addEventListener("change", () => (ui.downloadLabel.textContent = `Download ${format().label}`)));
   ui.form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -722,6 +744,37 @@ export async function mountPanoramaDemo(root, options = {}) {
     });
   }
 
+  // The model in its own worker, loaded on first use; the panorama is a copy,
+  // moved to the worker. onProgress hears of each window painted.
+  function askAi(panorama, onProgress) {
+    if (!state.aiWorker) {
+      state.aiWorker = new Worker(opt.aiWorkerUrl, { type: "module" });
+      state.aiWorker.onmessage = ({ data }) => {
+        const p = state.aiPending.get(data.id);
+        if (!p) return;
+        if (data.progress) return p.onProgress(data.progress);
+        state.aiPending.delete(data.id);
+        if (data.error) p.reject(new Error(data.error));
+        else {
+          state.aiLoaded = true;
+          p.resolve(data.result);
+        }
+      };
+      state.aiWorker.onerror = (e) => {
+        for (const p of state.aiPending.values()) p.reject(new Error(e.message || "the inpainting worker stopped"));
+        state.aiPending.clear();
+        state.aiWorker = null;
+        state.aiLoaded = false;
+      };
+    }
+    const job = ++uid;
+    return new Promise((resolve, reject) => {
+      state.aiPending.set(job, { resolve, reject, onProgress });
+      const message = { id: job, ortUrl: opt.aiUrl, modelUrl: new URL(AI_MODEL, opt.aiUrl).href, panorama };
+      state.aiWorker.postMessage(message, [panorama.rgb.buffer]);
+    });
+  }
+
   // A GPU version's run: a first, untimed one whenever the photos' size
   // changed (it compiles kernels and creates buffers), then the timed one.
   async function runGpu(version, a, b, sizeKey) {
@@ -934,10 +987,14 @@ export async function mountPanoramaDemo(root, options = {}) {
     ui.exportBox.hidden = true;
     ui.trimBox.hidden = true;
     ui.fill.hidden = true;
+    ui.mark.hidden = true;
+    ui.markToggle.hidden = true;
     ui.print.hidden = false;
     ui.bands.hidden = false;
     state.trim = null;
     state.fill = null;
+    state.ai = null;
+    state.drawn = null;
     state.caption = "";
     ui.caption.textContent = "";
     ui.verifySection.hidden = true;
@@ -1067,32 +1124,84 @@ export async function mountPanoramaDemo(root, options = {}) {
       const pct = (v, of) => `${((100 * v) / of).toFixed(4)}%`;
       Object.assign(ui.trimBox.style, { left: pct(r.x, p.width), top: pct(r.y, p.height), width: pct(r.width, p.width), height: pct(r.height, p.height) });
     }
-    let fill = null;
-    if (mode === "fill") {
-      if (!state.fill) {
-        ui.caption.textContent = `${state.caption} Warping the photos to fill the rectangle…`;
-        state.fill = askWorker({ rectangle: { width: p.width, height: p.height, rgb: p.rgb.slice() } }).catch((e) => ({ error: e.message }));
+    // The warped or painted panorama, drawn in place of the print.
+    let shown = null;
+    if (mode === "fill" || mode === "ai") {
+      if (!state[mode]) {
+        const copy = { width: p.width, height: p.height, rgb: p.rgb.slice() };
+        if (mode === "fill") {
+          ui.caption.textContent = `${state.caption} Warping the photos to fill the rectangle…`;
+          state.fill = askWorker({ rectangle: copy });
+        } else {
+          ui.caption.textContent = state.aiLoaded
+            ? `${state.caption} Painting the empty edges…`
+            : `${state.caption} Downloading the inpainting model and its runtime, up to 57 MB the first time…`;
+          state.ai = askAi(copy, ({ done, total }) => {
+            if (state.v0 === v0 && edges() === "ai")
+              ui.caption.textContent = `${state.caption} Painting the empty edges: ${done} of ${total} windows done…`;
+          });
+        }
+        state[mode] = state[mode].catch((e) => ({ error: e.message }));
       }
-      fill = await state.fill;
-      if (state.v0 !== v0 || edges() !== "fill") return; // another run or another choice since
-      if (!fill?.rgb) {
-        ui.caption.textContent = `${state.caption} This panorama can't be warped to fill its rectangle${fill?.error ? `: ${fill.error}` : ""}.`;
+      shown = await state[mode];
+      if (state.v0 !== v0 || edges() !== mode) return; // another run or another choice since
+      if (!shown?.rgb) {
+        ui.caption.textContent =
+          mode === "fill"
+            ? `${state.caption} This panorama can't be warped to fill its rectangle${shown?.error ? `: ${shown.error}` : ""}.`
+            : `${state.caption} The empty edges couldn't be painted${shown?.error ? `: ${shown.error}` : ""}.`;
         return;
       }
-      if (!fill.drawn) {
-        rgbCanvas(fill.width, fill.height, fill.rgb, ui.fill);
-        ui.fill.setAttribute("aria-label", `The panorama warped to fill a rectangle of ${fill.width} by ${fill.height} pixels.`);
-        fill.drawn = true;
+      if (state.drawn !== shown) {
+        rgbCanvas(shown.width, shown.height, shown.rgb, ui.fill);
+        ui.fill.setAttribute(
+          "aria-label",
+          mode === "fill"
+            ? `The panorama warped to fill a rectangle of ${shown.width} by ${shown.height} pixels.`
+            : `The panorama with its empty edges painted by an inpainting model, ${shown.width} by ${shown.height} pixels.`,
+        );
+        state.drawn = shown;
+        ui.fill.dataset.shows = mode;
       }
     }
-    ui.fill.hidden = !fill;
-    ui.print.hidden = ui.bands.hidden = !!fill;
-    ui.labels.hidden = !!fill || !state.labels;
-    ui.caption.textContent = fill
-      ? `Warped to fill ${fill.width} × ${fill.height} px, after He, Chang and Sun (2013): nothing is cut off and nothing is invented, so shapes near the edges stretch a little.`
-      : r
-        ? `${state.caption} Cropped to ${r.width} × ${r.height} px.`
-        : state.caption;
+    const marking = mode === "ai" && !!shown && ui.markInput.checked;
+    if (marking && !shown.markUrl) shown.markUrl = await maskUrl(shown);
+    if (state.v0 !== v0 || edges() !== mode) return;
+    if (marking) {
+      ui.mark.style.maskImage = ui.mark.style.webkitMaskImage = `url("${shown.markUrl}")`;
+    }
+    ui.fill.hidden = !shown;
+    ui.mark.hidden = !marking;
+    ui.markToggle.hidden = mode !== "ai" || !shown;
+    ui.print.hidden = ui.bands.hidden = !!shown;
+    ui.labels.hidden = !!shown || !state.labels;
+    ui.caption.textContent =
+      mode === "fill" && shown
+        ? `Warped to fill ${shown.width} × ${shown.height} px, after He, Chang and Sun (2013): nothing is cut off and nothing is invented, so shapes near the edges stretch a little.`
+        : mode === "ai" && shown
+          ? `Empty edges painted by MI-GAN (Sargsyan et al., 2023) in ${shown.windows} windows, ${ms(shown.ms)} on the ${shown.backend === "webgpu" ? "GPU" : "CPU"}: ${paintedShare(shown)} of the picture is invented, not photographed.`
+          : r
+            ? `${state.caption} Cropped to ${r.width} × ${r.height} px.`
+            : state.caption;
+  }
+
+  // The share of the picture the model painted, as a percentage.
+  function paintedShare(result) {
+    let n = 0;
+    for (const v of result.painted) n += v;
+    const pct = (100 * n) / result.painted.length;
+    return `${pct < 1 ? pct.toFixed(1) : Math.round(pct)}%`;
+  }
+
+  // An image whose opaque pixels are those the model painted, for the mark's CSS mask.
+  function maskUrl(result) {
+    const canvas = document.createElement("canvas");
+    canvas.width = result.width;
+    canvas.height = result.height;
+    const image = new ImageData(result.width, result.height);
+    for (let i = 0; i < result.painted.length; ++i) image.data[4 * i + 3] = result.painted[i] ? 255 : 0;
+    canvas.getContext("2d").putImageData(image, 0, 0);
+    return new Promise((resolve) => canvas.toBlob((blob) => resolve(URL.createObjectURL(blob)), "image/png"));
   }
 
   // The panorama in the chosen format, with its edges as chosen: from the print
@@ -1103,8 +1212,8 @@ export async function mountPanoramaDemo(root, options = {}) {
     const mode = edges();
     const seamless = state.plan.every((v) => state.rows[v].state === "done");
     let canvas = seamless ? ui.print : rgbCanvas(p.width, p.height, p.rgb);
-    if (mode === "fill") {
-      if (ui.fill.hidden) return; // still warping
+    if (mode === "fill" || mode === "ai") {
+      if (ui.fill.hidden || ui.fill.dataset.shows !== mode) return; // still warping or painting
       canvas = ui.fill;
     }
     const r = mode === "crop" && state.trim ? state.trim : { x: 0, y: 0, width: canvas.width, height: canvas.height };
@@ -1424,6 +1533,7 @@ function template(id, opt) {
               <div class="pano-bands" aria-hidden="true"></div>
               <div class="pano-trim-box" aria-hidden="true" hidden></div>
               <canvas class="pano-fill" role="img" hidden></canvas>
+              <div class="pano-painted" aria-hidden="true" hidden></div>
             </div>
             <ol class="pano-band-labels" aria-label="Which version made each band" hidden></ol>
           </div>
@@ -1434,6 +1544,7 @@ function template(id, opt) {
               <fieldset class="pano-formats"><legend class="pano-sr">Empty edges</legend>
                 ${EDGES.map((e, k) => `<label class="pano-format"><input type="radio" name="${id}-edges" value="${e.value}" ${k ? "" : "checked"}><span>${e.label}</span></label>`).join("")}
               </fieldset></span>
+            <label class="pano-painted-toggle" hidden><input type="checkbox"><span>Mark painted</span></label>
             <fieldset class="pano-formats"><legend class="pano-sr">File format</legend>
               ${FORMATS.map((f, k) => `<label class="pano-format"><input type="radio" name="${id}-format" value="${f.value}" ${k ? "" : "checked"}><span>${f.label}</span></label>`).join("")}
             </fieldset>

@@ -10,5 +10,8 @@
   },
   "devDependencies": {
     "webgpu": "0.6.2"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
   }
 }
