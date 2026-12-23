@@ -39,7 +39,7 @@ inline constexpr Version kVersions[] = {
     {.stitch = stitch_v2},
     {.stitch = stitch_v3, .place_input = pinned_copy},
     {.stitch = stitch_v4, .place_input = pinned_copy},
-    {.stitch = stitch_v5, .place_input = pinned_copy},
+    {.stitch = stitch_v5, .stitch_many = stitch_v5_many, .place_input = pinned_copy},
 #endif
 };
 inline constexpr auto kVersionCount = (int32_t)std::size(kVersions);

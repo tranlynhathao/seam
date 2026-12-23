@@ -6,7 +6,7 @@
 //   - NVIDIA. CUDA Runtime API reference, event management; NVTX 3.
 //   - CSC14120 final project brief (requirements.pdf): timing rules.
 
-//   build/profile_gpu <image_a> <image_b> --version N [--runs N] [--csv PREFIX]
+//   build/profile_gpu <image_a> <image_b> [<image_c> ...] --version N [--runs N] [--csv PREFIX]
 //   nsys profile --trace=cuda,nvtx build/profile_gpu <image_a> <image_b> --version N --nsys
 //
 // Timers disturb what they measure, so each question gets its own N runs
@@ -29,6 +29,7 @@
 // waiting, and for stages on the CPU the stage itself. It can be negative where
 // event overhead exceeds it.
 //
+// More than two images (left to right) only for the versions that stitch them.
 // --nsys makes one warm-up and one run with nothing but NVTX ranges: "run", and
 // one per stage inside it.
 // --csv writes PREFIX_summary.csv, PREFIX_stages.csv and PREFIX_ops.csv.
@@ -41,6 +42,7 @@
 #include <cstdlib>
 #include <limits>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -61,6 +63,15 @@ constexpr auto kStageCount = (int32_t)Stage::kCount;
 // Every version that reports to a probe, by its number. V0 has profile_v0.
 using ProbedStitchFn = auto (*)(ImageView images[2], Probe& probe) -> std::optional<OwnedImage>;
 constexpr ProbedStitchFn kProbedVersions[] = {nullptr, stitch_v1, stitch_v2, stitch_v3, stitch_v4, stitch_v5};
+// More than two images: only the versions that stitch them.
+using ProbedMosaicFn = auto (*)(std::span<const ImageView> images, Probe& probe) -> std::optional<OwnedImage>;
+constexpr ProbedMosaicFn kProbedMosaicVersions[] = {nullptr, nullptr, nullptr, nullptr, nullptr, stitch_v5_many};
+
+// One run of `version` on `images`, reporting to `probe` if there is one.
+auto stitch_once(int32_t version, std::span<ImageView> images, Probe* probe) -> std::optional<OwnedImage> {
+  if (images.size() == 2) return probe ? kProbedVersions[version](images.data(), *probe) : kVersions[version].stitch(images.data());
+  return probe ? kProbedMosaicVersions[version](images, *probe) : kVersions[version].stitch_many(images);
+}
 static_assert(std::size(kProbedVersions) == kVersionCount, "add the new version here");
 
 struct StageInfo {
@@ -158,7 +169,7 @@ class StageProbe final : public Probe {
   }
 
  private:
-  EventPool events_{4 * kStageCount};  // a version may enter a stage more than once
+  EventPool events_{64 * kStageCount};  // a stage is entered once per pair of images, up to 11 pairs
   StageTimes times_;
   int32_t current_ = -1;
   cudaEvent_t start_, end_;
@@ -273,6 +284,7 @@ class NvtxProbe final : public Probe {
 struct Report {
   std::string gpu;
   int32_t version;
+  uint32_t count;          // images
   uint32_t width, height;  // of image A
   uint32_t out_width, out_height;
   int32_t runs;
@@ -313,8 +325,13 @@ struct Report {
 constexpr auto kMB = 1e6;
 
 auto print_report(const Report& r) -> void {
-  println(stdout, "V{} profile on {}: {}x{} pair -> {}x{}, average of {} runs per pass after 1 warm-up", r.version, r.gpu,
-          r.width, r.height, r.out_width, r.out_height, r.runs);
+  if (r.count == 2) {
+    println(stdout, "V{} profile on {}: {}x{} pair -> {}x{}, average of {} runs per pass after 1 warm-up", r.version, r.gpu,
+            r.width, r.height, r.out_width, r.out_height, r.runs);
+  } else {
+    println(stdout, "V{} profile on {}: {} images of {}x{} -> {}x{}, average of {} runs per pass after 1 warm-up", r.version,
+            r.gpu, r.count, r.width, r.height, r.out_width, r.out_height, r.runs);
+  }
   println(stdout, "");
   // Same row format as profile_v0.
   println(stdout, "| Stage | Avg (ms) | Min (ms) | Share |");
@@ -418,10 +435,9 @@ auto measure_event_overhead_us() -> double {
   return us[kSamples / 2];
 }
 
-auto measure(int32_t version, ImageView images[2], uint32_t out_width, uint32_t out_height, int32_t runs) -> Report {
-  const auto stitch = kVersions[version].stitch;
-  const auto stitch_probed = kProbedVersions[version];
-  auto r = Report{.gpu = gpu_name(), .version = version, .width = images[0].width, .height = images[0].height, .out_width = out_width,
+auto measure(int32_t version, std::span<ImageView> images, uint32_t out_width, uint32_t out_height, int32_t runs)
+    -> Report {
+  auto r = Report{.gpu = gpu_name(), .version = version, .count = (uint32_t)images.size(), .width = images[0].width, .height = images[0].height, .out_width = out_width,
                   .out_height = out_height, .runs = runs, .end_to_end_avg = 0,
                   .end_to_end_min = std::numeric_limits<double>::infinity(), .wall_avg = {}, .wall_min = {}, .gpu_avg = {},
                   .ops = {}, .peak_bytes = 0, .event_overhead_us = measure_event_overhead_us()};
@@ -429,7 +445,7 @@ auto measure(int32_t version, ImageView images[2], uint32_t out_width, uint32_t 
   for (auto i = int32_t{0}; i < runs; ++i) {
     synchronize();
     const auto start = clock::now();
-    const auto result = stitch(images);
+    const auto result = stitch_once(version, images, nullptr);
     synchronize();
     const auto ms = ms_since(start);
     r.end_to_end_avg += ms / runs;
@@ -440,7 +456,7 @@ auto measure(int32_t version, ImageView images[2], uint32_t out_width, uint32_t 
   auto stage_probe = StageProbe{};
   for (auto i = int32_t{0}; i < runs; ++i) {
     synchronize();
-    const auto result = stitch_probed(images, stage_probe);
+    const auto result = stitch_once(version, images, &stage_probe);
     const auto times = stage_probe.take();
     for (auto s = int32_t{0}; s < kStageCount; ++s) {
       r.wall_avg[s] += times.wall[s] / runs;
@@ -450,11 +466,11 @@ auto measure(int32_t version, ImageView images[2], uint32_t out_width, uint32_t 
   }
   // Pass C.
   auto counter = CountingProbe{};
-  stitch_probed(images, counter);
+  stitch_once(version, images, &counter);
   auto op_probe = OpProbe(counter.events);
   for (auto i = int32_t{0}; i < runs; ++i) {
     synchronize();
-    const auto result = stitch_probed(images, op_probe);
+    const auto result = stitch_once(version, images, &op_probe);
     op_probe.finish_run();
   }
   r.ops = op_probe.totals();
@@ -463,15 +479,15 @@ auto measure(int32_t version, ImageView images[2], uint32_t out_width, uint32_t 
 }
 
 [[noreturn]] auto usage(std::string_view prog) -> void {
-  println(stderr, "usage: {} <image_a> <image_b> --version <1..{}> [--runs N] [--csv PREFIX] [--nsys]", prog, kVersionCount - 1);
+  println(stderr, "usage: {} <image_a> <image_b> [<image_c> ...] --version <1..{}> [--runs N] [--csv PREFIX] [--nsys]", prog,
+          kVersionCount - 1);
   std::exit(1);
 }
 
 }  // namespace
 
 auto main(int argc, char** argv) -> int {
-  auto paths = std::array<const char*, 2>{};
-  auto npaths = int32_t{0};
+  auto paths = std::vector<const char*>{};
   auto version = int32_t{0};
   auto runs = int32_t{5};
   auto csv = std::string{};
@@ -486,14 +502,19 @@ auto main(int argc, char** argv) -> int {
       csv = argv[++i];
     } else if (arg == "--nsys") {
       nsys = true;
-    } else if (!arg.starts_with('-') && npaths < 2) {
-      paths[npaths++] = argv[i];
+    } else if (!arg.starts_with('-')) {
+      paths.push_back(argv[i]);
     } else {
       usage(argv[0]);
     }
   }
-  if (npaths != 2 || runs < 1 || version < 1 || version >= kVersionCount) usage(argv[0]);
-  auto images = std::array{load_image(paths[0]), load_image(paths[1])};
+  if (paths.size() < 2 || runs < 1 || version < 1 || version >= kVersionCount) usage(argv[0]);
+  if (paths.size() > 2 && !kProbedMosaicVersions[version]) {
+    println(stderr, "V{} stitches two images only", version);
+    return 1;
+  }
+  auto images = std::vector<ImageView>{};
+  for (const auto* path : paths) images.push_back(load_image(path));
 
   synchronize();  // creates the CUDA context, so it isn't timed below
   const auto placing = clock::now();
@@ -501,9 +522,9 @@ auto main(int argc, char** argv) -> int {
   const auto placing_ms = ms_since(placing);
 
   // Warm-up, excluded from timing: loads the kernels.
-  auto panorama = kVersions[version].stitch(inputs.views.data());
+  auto panorama = stitch_once(version, inputs.views, nullptr);
   if (!panorama) {
-    println(stderr, "no panorama for this pair; nothing to profile");
+    println(stderr, "no panorama for these images; nothing to profile");
     return 1;
   }
   const auto out_width = panorama->width, out_height = panorama->height;
@@ -513,11 +534,11 @@ auto main(int argc, char** argv) -> int {
     synchronize();
     nvtxRangePushA("run");
     auto probe = NvtxProbe{};
-    const auto result = kProbedVersions[version](inputs.views.data(), probe);
+    const auto result = stitch_once(version, inputs.views, &probe);
     synchronize();
     nvtxRangePop();
   } else {
-    const auto report = measure(version, inputs.views.data(), out_width, out_height, runs);
+    const auto report = measure(version, inputs.views, out_width, out_height, runs);
     print_report(report);
     if (kVersions[version].place_input)
       println(stdout, "\nCopying the loaded images to page-locked memory: {:.2f} ms, once, not in any time above", placing_ms);

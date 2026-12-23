@@ -42,11 +42,14 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "cpu_stages.h"
 #include "cuda_util.h"
 #include "geometry.h"
+#include "mosaic.h"
 
 namespace {
 
@@ -212,6 +215,18 @@ struct Streams {
   std::array<cudaEvent_t, 2> uploaded;
   std::array<cudaEvent_t, kBands> warped;
 };
+
+// One event per input image of a run of more than two, made as more are
+// needed and kept, like streams().
+auto upload_events(uint32_t n) -> const std::vector<cudaEvent_t>& {
+  static auto events = std::vector<cudaEvent_t>{};
+  while (events.size() < n) {
+    auto e = cudaEvent_t{};
+    check(cudaEventCreateWithFlags(&e, cudaEventDisableTiming), "cudaEventCreate");
+    events.push_back(e);
+  }
+  return events;
+}
 
 // Created once, as creating them takes longer than they save. Never destroyed,
 // like memory_pool.
@@ -1321,19 +1336,84 @@ __global__ void warp_kernel(uint32_t n, ImageView a, ImageView b, Mapping mappin
   for (auto c = uint32_t{0}; c < kChannels; ++c) dst[c] = px[c];
 }
 
-// The panorama in kBands bands: each is downloaded while the next is warped.
-// The second wait for the GPU.
+// The same for any number of images: blend_pixel_many over images[0..n).
 template <class Mapping>
-auto warp_bands(Probe& probe, const ImageView& a, const ImageView& b, const Mapping& mapping) -> OwnedImage {
+__global__ void warp_many_kernel(uint32_t n, const ImageView* images, uint32_t count, const float* gains,
+                                 Mapping mapping, uint32_t first_row, uint8_t* out) {
+  const auto i = item_index();
+  if (i >= n) return;
+  const auto width = mapping.canvas.width;
+  const auto cx = i % width, cy = first_row + i / width;
+  uint8_t px[kChannels] = {};
+  blend_pixel_many(images, count, gains, mapping, cx, cy, px);
+  auto* dst = &out[((uint64_t)cy * width + cx) * kChannels];
+  for (auto c = uint32_t{0}; c < kChannels; ++c) dst[c] = px[c];
+}
+
+// ---- Stage 6a with more than two images: exposure gains --------------------------------
+
+// Images whose gains are found on the GPU; with more, run_many finds them on
+// the CPU. Their statistics fit in a block's shared memory.
+constexpr auto kMaxGainImages = uint32_t{16};
+
+// One thread per canvas sample of exposure_gains, a row of `columns` samples
+// every kGainSampleStep px: for every ordered pair i != j of images covering
+// it, one more sample (counts) and image i's luma (sums). Summed per block in
+// shared memory, then added to stats: n * n counts, then n * n sums. Integers,
+// so the order of the additions doesn't change them.
+__global__ void gain_sum_kernel(uint32_t samples, const ImageView* images, uint32_t n, MosaicMapping m,
+                                uint32_t columns, unsigned long long* stats) {
+  __shared__ uint32_t block_stats[2 * kMaxGainImages * kMaxGainImages];
+  const auto entries = 2 * n * n;
+  for (auto e = threadIdx.x; e < entries; e += blockDim.x) block_stats[e] = 0;
+  __syncthreads();
+  const auto s = item_index();
+  if (s < samples) {
+    const auto cx = s % columns * kGainSampleStep, cy = s / columns * kGainSampleStep;
+    auto covered = uint32_t{0};
+    for (auto k = uint32_t{0}; k < n; ++k) {
+      auto q = Point2{};
+      if (m.to_image(k, cx, cy, q) && inside(images[k], q)) covered |= uint32_t{1} << k;
+    }
+    if (__popc(covered) > 1) {
+      for (auto i = uint32_t{0}; i < n; ++i) {
+        if (!(covered >> i & 1)) continue;
+        auto q = Point2{};
+        m.to_image(i, cx, cy, q);
+        const auto luma = nearest_luma(images[i], q, kChannels);
+        for (auto j = uint32_t{0}; j < n; ++j) {
+          if (j == i || !(covered >> j & 1)) continue;
+          atomicAdd(&block_stats[i * n + j], 1u);
+          atomicAdd(&block_stats[n * n + i * n + j], luma);
+        }
+      }
+    }
+  }
+  __syncthreads();
+  for (auto e = threadIdx.x; e < entries; e += blockDim.x)
+    if (block_stats[e] != 0) atomicAdd(&stats[e], (unsigned long long)block_stats[e]);
+}
+
+// One thread: V0's solve of the gains, into the table the warp reads.
+__global__ void gain_solve_kernel(uint32_t n, const unsigned long long* stats, double* scratch, float* gains) {
+  const auto* count = (const uint64_t*)stats;
+  solve_gains(n, count, count + n * n, scratch, scratch + n * n, gains);
+}
+
+// The panorama in kBands bands: each is downloaded while the next is warped.
+// The second wait for the GPU. warp_band(rows, first_row, canvas) queues the
+// kernel for those rows.
+template <class WarpBand>
+auto warp_bands(Probe& probe, const Canvas& canvas_size, WarpBand warp_band) -> OwnedImage {
   const auto& st = streams();
-  const auto width = mapping.canvas.width, height = mapping.canvas.height;
+  const auto width = canvas_size.width, height = canvas_size.height;
   const auto row_bytes = (uint64_t)width * kChannels;
   const auto canvas = DeviceBuffer<uint8_t>(probe, row_bytes * height);
   auto out = OwnedImage{.width = width, .height = height, .buffer = make_panorama_buffer(probe, row_bytes * height)};
   const auto band = (height + kBands - 1) / kBands;
   for (auto first = uint32_t{0}, k = uint32_t{0}; first < height; first += band, ++k) {
     const auto rows = std::min(band, height - first);
-    launch_per_item(probe, "warp_blend", warp_kernel<Mapping>, width * rows, a, b, mapping, first, canvas.get());
+    warp_band(rows, first, canvas.get());
     check(cudaEventRecord(st.warped[k], nullptr), "cudaEventRecord");
     check(cudaStreamWaitEvent(st.download, st.warped[k], 0), "cudaStreamWaitEvent");
     download_async(probe, "panorama", out.buffer.get() + first * row_bytes, canvas.get() + first * row_bytes,
@@ -1343,6 +1423,14 @@ auto warp_bands(Probe& probe, const ImageView& a, const ImageView& b, const Mapp
   check(cudaStreamSynchronize(st.download), "cudaStreamSynchronize");
   probe.begin_stage(Stage::kRelease);
   return out;
+}
+
+template <class Mapping>
+auto warp_pair(Probe& probe, const ImageView& a, const ImageView& b, const Mapping& mapping) -> OwnedImage {
+  return warp_bands(probe, mapping.canvas, [&](uint32_t rows, uint32_t first, uint8_t* canvas) {
+    launch_per_item(probe, "warp_blend", warp_kernel<Mapping>, mapping.canvas.width * rows, a, b, mapping, first,
+                    canvas);
+  });
 }
 
 // Stages 6a (on the host) and 6b: cylindrical when the camera can be recovered
@@ -1356,7 +1444,7 @@ auto warp_stage(Probe& probe, const ImageView& a, const ImageView& b, const std:
   if (!cylinder) planar = planar_mapping(a, b, h);
   if (planar) {
     probe.begin_stage(Stage::kWarp);
-    return warp_bands(probe, device[0], device[1], *planar);
+    return warp_pair(probe, device[0], device[1], *planar);
   }
   if (!cylinder) return std::nullopt;
 
@@ -1372,7 +1460,7 @@ auto warp_stage(Probe& probe, const ImageView& a, const ImageView& b, const std:
   mapping.sin_t = tables.get();
   mapping.cos_t = tables.get() + width;
   probe.begin_stage(Stage::kWarp);
-  return warp_bands(probe, device[0], device[1], mapping);
+  return warp_pair(probe, device[0], device[1], mapping);
 }
 
 // ---- Pipeline -------------------------------------------------------------------------
@@ -1393,25 +1481,14 @@ auto detect_blocks() -> uint32_t {
   return blocks;
 }
 
-auto run_pipeline(const ImageView& a, const ImageView& b, Probe& probe) -> std::optional<OwnedImage> {
-  probe.begin_stage(Stage::kUpload);
-  const auto& st = streams();
-  const auto& consts = constants(probe);
-  const auto params = make_params();
-  const auto layout = make_layout(a, b);
+// Stages 1 to 5 of one pair, queued on the default stream: image A (rgb[0])
+// once ready[0] has happened, then B. Leaves what the CPU needs in *result.
+// Its buffers go back to the pool on return, which is safe for the next
+// pair's kernels: they are queued after these.
+auto queue_features(Probe& probe, const Layout& layout, const Params& params, const Constants& consts,
+                    const std::array<const uint8_t*, 2>& rgb, const std::array<cudaEvent_t, 2>& ready, Result* result)
+    -> void {
   const auto& frame = layout.frame;
-  const auto images = std::array{&a, &b};
-  auto rgb = std::array{DeviceBuffer<uint8_t>(probe, (uint64_t)a.width * a.height * kChannels),
-                        DeviceBuffer<uint8_t>(probe, (uint64_t)b.width * b.height * kChannels)};
-  // Only at the start of a run, when no queued kernel can still use the buffers.
-  for (auto i = uint32_t{0}; i < 2; ++i) {
-    upload_async(probe, "input_image", rgb[i].get(), images[i]->buffer,
-                 (uint64_t)images[i]->width * images[i]->height * kChannels, st.upload);
-    check(cudaEventRecord(st.uploaded[i], st.upload), "cudaEventRecord");
-  }
-  const auto device = std::array{ImageView{.width = a.width, .height = a.height, .buffer = rgb[0].get()},
-                                 ImageView{.width = b.width, .height = b.height, .buffer = rgb[1].get()}};
-
   const auto gray = DeviceBuffer<uint8_t>(probe, layout.gray_bytes);
   const auto mask = DeviceBuffer<uint32_t>(probe, layout.mask_words);
   const auto tiles = DeviceBuffer<uint32_t>(probe, layout.tiles);
@@ -1426,12 +1503,12 @@ auto run_pipeline(const ImageView& a, const ImageView& b, Probe& probe) -> std::
   const auto keypoints = DeviceBuffer<Keypoint>(probe, 2 * kMaxKeypoints);
   const auto descriptors = DeviceBuffer<Descriptor>(probe, 2 * kMaxKeypoints);
 
-  // Image A while B is still being uploaded, then B.
+  // Image A while B may still be uploading, then B.
   for (auto i = uint32_t{0}; i < 2; ++i) {
     probe.begin_stage(Stage::kPreprocess);
-    check(cudaStreamWaitEvent(nullptr, st.uploaded[i], 0), "cudaStreamWaitEvent");
+    check(cudaStreamWaitEvent(nullptr, ready[i], 0), "cudaStreamWaitEvent");
     const auto& base = frame.seg[i * kLevels];
-    launch_per_item(probe, "to_gray", gray_kernel, base.stride / 4 * base.height, rgb[i].get(), base, gray.get());
+    launch_per_item(probe, "to_gray", gray_kernel, base.stride / 4 * base.height, rgb[i], base, gray.get());
     for (auto l = uint32_t{1}; l < kLevels; ++l) {
       const auto& dst = frame.seg[i * kLevels + l];
       launch_per_item(probe, "downscale", downscale_kernel, dst.stride / 4 * dst.height, frame.seg[i * kLevels + l - 1],
@@ -1453,17 +1530,46 @@ auto run_pipeline(const ImageView& a, const ImageView& b, Probe& probe) -> std::
 
   probe.begin_stage(Stage::kMatch);
   const auto partial = DeviceBuffer<Nearest>(probe, 2 * kMaxKeypoints * kNearestSplits);
-  const auto result = DeviceBuffer<Result>(probe, 1);
   const auto samples = DeviceBuffer<Sample>(probe, kRansacIterations);
   launch(probe, "nearest", nearest_kernel, 2 * kNearestGroups * kNearestSplits, kNearestThreads, state,
          descriptors.get(), partial.get());
   launch(probe, "match", match_kernel, 1, kMatchThreads, params, state, keypoints.get(), partial.get(), consts.stream,
-         result.get(), samples.get());
+         result, samples.get());
 
   probe.begin_stage(Stage::kRansac);
   const auto hypotheses = DeviceBuffer<Homography>(probe, kRansacIterations);
-  launch(probe, "ransac", ransac_kernel, kRansacBlocks, kRansacThreads, samples.get(), result.get(), hypotheses.get(),
-         state);
+  launch(probe, "ransac", ransac_kernel, kRansacBlocks, kRansacThreads, samples.get(), result, hypotheses.get(), state);
+}
+
+// Stage 5's end on the CPU, from what queue_features left: V0's homography, or
+// empty if there is none.
+auto finish_homography(const Result& r) -> std::optional<RansacResult> {
+  if (r.status == kSampled) return finish_ransac(RansacResult{.h = r.h, .inliers = r.inliers}, r.cs);
+  if (r.status == kStreamTooShort) return ransac(r.cs);
+  return std::nullopt;
+}
+
+auto run_pipeline(const ImageView& a, const ImageView& b, Probe& probe) -> std::optional<OwnedImage> {
+  probe.begin_stage(Stage::kUpload);
+  const auto& st = streams();
+  const auto& consts = constants(probe);
+  const auto params = make_params();
+  const auto layout = make_layout(a, b);
+  const auto images = std::array{&a, &b};
+  auto rgb = std::array{DeviceBuffer<uint8_t>(probe, (uint64_t)a.width * a.height * kChannels),
+                        DeviceBuffer<uint8_t>(probe, (uint64_t)b.width * b.height * kChannels)};
+  // Only at the start of a run, when no queued kernel can still use the buffers.
+  for (auto i = uint32_t{0}; i < 2; ++i) {
+    upload_async(probe, "input_image", rgb[i].get(), images[i]->buffer,
+                 (uint64_t)images[i]->width * images[i]->height * kChannels, st.upload);
+    check(cudaEventRecord(st.uploaded[i], st.upload), "cudaEventRecord");
+  }
+  const auto device = std::array{ImageView{.width = a.width, .height = a.height, .buffer = rgb[0].get()},
+                                 ImageView{.width = b.width, .height = b.height, .buffer = rgb[1].get()}};
+
+  const auto result = DeviceBuffer<Result>(probe, 1);
+  queue_features(probe, layout, params, consts, {rgb[0].get(), rgb[1].get()}, {st.uploaded[0], st.uploaded[1]},
+                 result.get());
 
   // The first wait for the GPU.
   probe.begin_stage(Stage::kDownloadFeatures);
@@ -1472,17 +1578,127 @@ auto run_pipeline(const ImageView& a, const ImageView& b, Probe& probe) -> std::
   download(probe, "ransac_result", host, result.get(), 1);
 
   probe.begin_stage(Stage::kRansac);
-  auto homography = std::optional<RansacResult>{};
-  if (host->status == kSampled) {
-    homography = finish_ransac(RansacResult{.h = host->h, .inliers = host->inliers}, host->cs);
-  } else if (host->status == kStreamTooShort) {
-    homography = ransac(host->cs);
-  }
+  const auto homography = finish_homography(*host);
   if (!homography) return std::nullopt;
   return warp_stage(probe, a, b, device, homography->h);
 }
 
+// More than two images, as stitch_v0_many: stages 1 to 5 of every neighbour
+// pair queued at once (an inner image goes through stages 1 to 3 twice, once
+// per pair, which keeps queue_features one pair's work), one wait for all
+// their results, the cameras and gains on the CPU, then one warp of every
+// image. Still two waits for the GPU.
+auto run_many(std::span<const ImageView> images, Probe& probe) -> std::optional<OwnedImage> {
+  const auto n = (uint32_t)images.size();
+  probe.begin_stage(Stage::kUpload);
+  const auto& st = streams();
+  const auto& events = upload_events(n);
+  const auto& consts = constants(probe);
+  const auto params = make_params();
+  const auto layout = make_layout(images[0], images[1]);  // every image has one size
+  const auto bytes = (uint64_t)images[0].width * images[0].height * kChannels;
+  auto rgb = std::vector<DeviceBuffer<uint8_t>>{};
+  auto device = std::vector<ImageView>{};
+  for (auto i = uint32_t{0}; i < n; ++i) {
+    rgb.emplace_back(probe, bytes);
+    upload_async(probe, "input_image", rgb[i].get(), images[i].buffer, bytes, st.upload);
+    check(cudaEventRecord(events[i], st.upload), "cudaEventRecord");
+    device.push_back(ImageView{.width = images[i].width, .height = images[i].height, .buffer = rgb[i].get()});
+  }
+
+  const auto results = DeviceBuffer<Result>(probe, n - 1);
+  for (auto i = uint32_t{0}; i + 1 < n; ++i)
+    queue_features(probe, layout, params, consts, {rgb[i].get(), rgb[i + 1].get()}, {events[i], events[i + 1]},
+                   results.get() + i);
+
+  // The first wait for the GPU.
+  probe.begin_stage(Stage::kDownloadFeatures);
+  const auto staging = make_host_buffer(probe, (n - 1) * sizeof(Result));
+  auto* host = (const Result*)staging.get();
+  download(probe, "ransac_result", (Result*)staging.get(), results.get(), n - 1);
+
+  probe.begin_stage(Stage::kRansac);
+  auto inliers = std::vector<std::unique_ptr<CorrespondenceList>>{};
+  auto pairs = std::vector<PairAlignment>{};
+  for (auto i = uint32_t{0}; i + 1 < n; ++i) {
+    const auto homography = finish_homography(host[i]);
+    if (!homography) return std::nullopt;
+    inliers.push_back(inliers_of(homography->h, host[i].cs));
+    pairs.push_back(PairAlignment{.h = homography->h, .inliers = {inliers.back()->data, inliers.back()->len}});
+  }
+
+  probe.begin_stage(Stage::kWarpSetup);
+  const auto rig = solve_rig(images, pairs);
+  if (!rig) return std::nullopt;
+  auto mosaic = mosaic_mapping(images, *rig);
+  if (!mosaic) return std::nullopt;
+  const auto gains_on_gpu = n <= kMaxGainImages;
+  if (!gains_on_gpu) mosaic->gains = exposure_gains(images, mosaic->mapping);
+
+  // Every table the warp reads, in one upload through page-locked memory:
+  // sin and cos per column, to_pixel and the gain per image (written on the
+  // GPU below, unless found here), and the images.
+  const auto width = mosaic->mapping.canvas.width;
+  const auto floats = 2 * (uint64_t)width + 9 * (uint64_t)n + n;
+  const auto views_at = (floats * sizeof(float) + 15) / 16 * 16;
+  const auto table_bytes = views_at + n * sizeof(ImageView);
+  const auto table_host = make_host_buffer(probe, table_bytes);
+  auto* f = (float*)table_host.get();
+  std::copy_n(mosaic->sin_t.get(), width, f);
+  std::copy_n(mosaic->cos_t.get(), width, f + width);
+  for (auto k = uint32_t{0}; k < n; ++k) std::copy_n(mosaic->to_pixel[k].data(), 9, f + 2 * width + 9 * k);
+  std::copy_n(mosaic->gains.data(), n, f + 2 * width + 9 * n);
+  std::copy_n(device.data(), n, (ImageView*)(table_host.get() + views_at));
+  const auto tables = DeviceBuffer<uint8_t>(probe, table_bytes);
+  upload_async(probe, "warp_tables", tables.get(), (const uint8_t*)table_host.get(), table_bytes, nullptr);
+  auto* d = (float*)tables.get();
+  auto mapping = mosaic->mapping;
+  mapping.sin_t = d;
+  mapping.cos_t = d + width;
+  mapping.to_pixel = (const Mat3*)(d + 2 * width);
+  auto* gains = d + 2 * width + 9 * n;
+  const auto* views = (const ImageView*)(tables.get() + views_at);
+  static_assert(sizeof(Mat3) == 9 * sizeof(float), "to_pixel is packed as 9 floats per image");
+
+  if (gains_on_gpu) {
+    const auto columns = (width + kGainSampleStep - 1) / kGainSampleStep;
+    const auto rows = (mapping.canvas.height + kGainSampleStep - 1) / kGainSampleStep;
+    const auto stats = DeviceBuffer<unsigned long long>(probe, 2 * (uint64_t)n * n);
+    const auto scratch = DeviceBuffer<double>(probe, (uint64_t)n * n + n);
+    clear(probe, "gain_clear", stats.get(), 2 * (uint64_t)n * n);
+    launch_per_item(probe, "gain_sums", gain_sum_kernel, columns * rows, views, n, mapping, columns, stats.get());
+    launch(probe, "gain_solve", gain_solve_kernel, 1, 1, n, (const unsigned long long*)stats.get(), scratch.get(),
+           gains);
+  }
+
+  probe.begin_stage(Stage::kWarp);
+  return warp_bands(probe, mapping.canvas, [&](uint32_t rows, uint32_t first, uint8_t* canvas) {
+    launch_per_item(probe, "warp_blend", warp_many_kernel<MosaicMapping>, width * rows, views, n, gains, mapping,
+                    first, canvas);
+  });
+}
+
 }  // namespace
+
+auto stitch_v5_many(std::span<const ImageView> images, Probe& probe) -> std::optional<OwnedImage> {
+  if (images.size() < 2) return std::nullopt;
+  if (images.size() == 2) {
+    auto pair = std::array{images[0], images[1]};
+    return stitch_v5(pair.data(), probe);
+  }
+  for (const auto& img : images)
+    if (img.width != images[0].width || img.height != images[0].height) return std::nullopt;
+  probe.pool = &memory_pool();
+  auto panorama = run_many(images, probe);
+  probe.end_stages();
+  probe.pool = nullptr;
+  return panorama;
+}
+
+auto stitch_v5_many(std::span<const ImageView> images) -> std::optional<OwnedImage> {
+  auto probe = Probe{};
+  return stitch_v5_many(images, probe);
+}
 
 auto stitch_v5(ImageView images[2], Probe& probe) -> std::optional<OwnedImage> {
   probe.pool = &memory_pool();
