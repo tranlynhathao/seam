@@ -32,7 +32,7 @@ cp web/thumbs/*.jpg "$out/thumbs/"
 cp web/fonts/archivo.woff2 web/fonts/OFL.txt "$out/fonts/"
 for size in small medium large; do
   mkdir -p "$out/samples/$size"
-  cp test-images/$size/img[1-6].jpg "$out/samples/$size/"
+  cp test-images/$size/img*.jpg "$out/samples/$size/"
 done
 cp test-images/SOURCES.md "$out/samples/"
 touch "$out/.nojekyll"
