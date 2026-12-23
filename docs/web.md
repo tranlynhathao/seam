@@ -135,6 +135,28 @@ The diagram holds for both builds. It leaves out where the exposure gains are fo
 
 `pan4`, `exposure5` and `portrait3` are views of one photo through a camera turned about its centre (`web/test/views.sh`, `tools/make_views.cpp`); `exposure5` also changes each view's brightness. The page's steps in WebAssembly take 2.7 to 50.6 ms of each run and grow with the canvas, mostly in sampling the gains.
 
+## Whole, crop or fill
+
+A panorama's canvas has empty black edges where no photo reaches. Under the panorama, the demo offers three choices for them, which also apply to the download:
+
+- **Whole:** the whole canvas, edges included.
+- **Crop:** the largest rectangle that the photos cover (`src/frame.h`), found in integers from each column's covered rows. `tools/test_frame.cpp` checks it against brute force.
+- **Fill:** the panorama warped to fill its bounding rectangle, after He, Chang and Sun, [Rectangling panoramic images via warping](https://doi.org/10.1145/2461912.2462004) (SIGGRAPH 2013). Nothing is cut off and nothing is invented: what the corners lacked is made up by stretching the photos near them.
+
+![The beach pair before and after Fill. Above, the stitched canvas: the left photo is a rectangle and the right one a taller, slanted quadrilateral, with black around both. Below, the same scene warped to fill the rectangle: the shoreline, horizon and trees keep their shapes, and no black remains.](images/fill-beach.jpg)
+
+Fill is `src/rectangle.cpp`, written for this project from the paper:
+
+1. **Seams.** On a copy shrunk by a whole factor to at most 2²⁰ pixels, seams are inserted one at a time across the longest empty run on any side, moving everything between the seam and that side one pixel outward, until no side has an empty pixel. This gives a first warp to the rectangle, as a displacement for every pixel.
+2. **Mesh.** About 400 nearly square quads are laid on the rectangle and carried back to the panorama by that displacement.
+3. **Lines.** Straight lines are found in the shrunk panorama with a simplified LSD (region growing on the 2×2 gradient and a rectangle fit, without its a-contrario test). They are cut where they cross the mesh's triangles.
+4. **Optimisation.** The rectangle's mesh minimises the paper's energy: each quad stays close to a similarity transform of its panorama quad, each line piece keeps its direction up to one rotation shared by lines of similar orientation (50 bins), and the boundary lands on the rectangle. The paper's weights apply: 100 for lines and 10⁸ for the boundary. Ten rounds alternate between solving for the mesh, a banded linear system solved by Cholesky, and updating the rotations.
+5. **Warp.** The panorama is warped at full size, one triangle at a time, with bilinear sampling of covered pixels only.
+
+Every step is integer arithmetic, or double precision with `+ − × ÷` and `sqrt` in a fixed order, plus the `*_f` helpers of `geometry.h` for angles. The page runs it in WebAssembly in the V0 worker, and `stitch --rectangle` runs it natively. On the M1, the two give the same bytes, as do builds with clang++ and g++: [`measurements/2026-12-23_m1_rectangle.txt`](measurements/2026-12-23_m1_rectangle.txt). `web/test/v0.mjs` compares the page's Fill with `--rectangle` on every sample pair, at every size.
+
+Fill took 60 ms to 1.4 s natively and 0.1 to 2.6 s in WebAssembly, depending on the panorama's size and on how much of the edge is empty. The M1 was running other work at the time, so these times are only an order of magnitude. Fill runs on the CPU in every version; no GPU version does it. Where a triangle near a corner reaches past the photos, the nearest covered pixel of the column is used. The log counts those pixels: 1,857 of 1.6 million on the beach pair, where the right photo's lower corner is far from the rectangle.
+
 ## Browser support
 
 V1 to V5 need WebGPU: recent Chrome, Edge and Safari have it, and Firefox on Windows. Elsewhere the page runs V0 only and says so. V5's GPU times per stage need the `timestamp-query` feature; without it the page shows its CPU steps and total only.

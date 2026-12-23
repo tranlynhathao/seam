@@ -1,0 +1,41 @@
+# Rectangling (src/rectangle.cpp) on an Apple M1, 2026-12-23
+# Native: build/mac/stitch built with clang++ 22.1.8, -O3 -ffp-contract=off; each line is one run of --rectangle on V0's panorama.
+# WebAssembly: web/dist/stitch.wasm in Node v26.11.1, the same panoramas, compared byte for byte with the native output.
+# The M1 was shared with other work during these runs, so times vary between runs (compare the first lines with the WebAssembly ones); they show the order of magnitude only.
+
+## Native
+$ stitch small/img10 small/img11 small/img12 small/img13 small/img14 small/img15 --version 0 --rectangle
+rectangle: 3522x744 in 145.4 ms; at 1/2 (1761x372): 44 seams, 140 lines in 288 pieces, 44x9 quads; 0 pixels unfilled, 0 clamped
+$ stitch small/img7 small/img8 small/img9 small/img3 small/img4 --version 0 --rectangle
+rectangle: 3310x740 in 137.4 ms; at 1/2 (1655x370): 40 seams, 86 lines in 195 pieces, 42x10 quads; 0 pixels unfilled, 0 clamped
+$ stitch small/img1 small/img2 --version 0 --rectangle
+rectangle: 1968x806 in 144.2 ms; at 1/2 (984x403): 96 seams, 19 lines in 43 pieces, 31x13 quads; 0 pixels unfilled, 1857 clamped
+$ stitch small/img3 small/img4 --version 0 --rectangle
+rectangle: 1782x722 in 60.0 ms; at 1/2 (891x361): 22 seams, 63 lines in 169 pieces, 31x13 quads; 0 pixels unfilled, 0 clamped
+$ stitch small/img5 small/img6 --version 0 --rectangle
+rectangle: 1664x740 in 83.2 ms; at 1/2 (832x370): 104 seams, 77 lines in 283 pieces, 30x13 quads; 0 pixels unfilled, 0 clamped
+$ stitch large/img10 large/img11 large/img12 large/img13 large/img14 large/img15 --version 0 --rectangle
+rectangle: 10570x2230 in 755.0 ms; at 1/5 (2114x446): 52 seams, 170 lines in 344 pieces, 44x9 quads; 0 pixels unfilled, 0 clamped
+$ stitch large/img1 large/img2 --version 0 --rectangle
+rectangle: 6012x2424 in 1411.0 ms; at 1/4 (1503x606): 149 seams, 44 lines in 76 pieces, 31x13 quads; 0 pixels unfilled, 704 clamped
+
+## clang++ against g++ 16.2.0 (native)
+large/img10 large/img11 large/img12 large/img13 large/img14 large/img15: identical
+large/img1 large/img2: identical
+
+## WebAssembly against native
+w1.png: 1968x806 in 1620 ms, 0 bytes differ from native
+w2.png: 3310x740 in 412 ms, 0 bytes differ from native
+L-full.png: 10570x2230 in 2635 ms, 0 bytes differ from native
+
+## node web/test/v0.mjs build/ref small medium large (references from web/test/references.sh, which also writes the --rectangle ones)
+small12: 1970x807 planar, 563.4 ms (preprocess 53.2, detect 398.8, describe 18.9, match 44.7, ransac 4.1, setup 0.0, warp 43.6); vs native: OK, 0 of 4769370 bytes differ, largest 0; fill 1968x806 in 649.1 ms vs native: OK, 0 of 4758624 bytes differ, largest 0
+small34: 1785x725 cylindrical, 312.6 ms (preprocess 47.0, detect 153.1, describe 15.0, match 37.4, ransac 6.1, setup 0.1, warp 54.0); vs native: OK, 0 of 3882375 bytes differ, largest 0; fill 1782x722 in 93.4 ms vs native: OK, 0 of 3859812 bytes differ, largest 0
+small56: 1667x742 cylindrical, 297.3 ms (preprocess 53.9, detect 116.9, describe 17.4, match 43.4, ransac 6.7, setup 0.1, warp 58.9); vs native: OK, 0 of 3710742 bytes differ, largest 0; fill 1664x740 in 169.9 ms vs native: OK, 0 of 3694080 bytes differ, largest 0
+medium12: 2939x1204 planar, 1208.7 ms (preprocess 129.0, detect 924.2, describe 22.9, match 41.6, ransac 3.9, setup 0.0, warp 87.1); vs native: OK, 0 of 10615668 bytes differ, largest 0; fill 2938x1202 in 977.7 ms vs native: OK, 0 of 10594428 bytes differ, largest 0
+medium34: 2678x1088 cylindrical, 793.4 ms (preprocess 138.2, detect 429.6, describe 26.8, match 49.2, ransac 6.3, setup 0.1, warp 143.1); vs native: OK, 0 of 8740992 bytes differ, largest 0; fill 2676x1086 in 257.0 ms vs native: OK, 0 of 8718408 bytes differ, largest 0
+medium56: 2493x1111 cylindrical, 591.0 ms (preprocess 175.7, detect 232.8, describe 18.4, match 38.7, ransac 5.8, setup 0.1, warp 119.5); vs native: OK, 0 of 8309169 bytes differ, largest 0; fill 2490x1108 in 564.6 ms vs native: OK, 0 of 8276760 bytes differ, largest 0
+large12: 6014x2429 planar, 3155.7 ms (preprocess 453.8, detect 2361.5, describe 16.9, match 32.0, ransac 2.5, setup 0.0, warp 288.9); vs native: OK, 0 of 43824018 bytes differ, largest 0; fill 6012x2424 in 971.3 ms vs native: OK, 0 of 43719264 bytes differ, largest 0
+large34: 5351x2174 cylindrical, 1834.0 ms (preprocess 374.8, detect 946.8, describe 13.5, match 30.4, ransac 4.8, setup 0.2, warp 463.5); vs native: OK, 0 of 34899222 bytes differ, largest 0; fill 5348x2172 in 391.0 ms vs native: OK, 0 of 34847568 bytes differ, largest 0
+large56: 4971x2220 cylindrical, 1344.3 ms (preprocess 307.4, detect 622.7, describe 18.1, match 37.4, ransac 4.9, setup 0.1, warp 353.6); vs native: OK, 0 of 33106860 bytes differ, largest 0; fill 4968x2216 in 488.7 ms vs native: OK, 0 of 33027264 bytes differ, largest 0
+exit 0

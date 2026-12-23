@@ -42,7 +42,7 @@ Then open <http://localhost:8000/web/>. The page needs a server: browsers don't 
 ### Test
 
 ```sh
-web/test/build_native.sh && web/test/references.sh build/ref   # native V0 and its panoramas
+web/test/build_native.sh && web/test/references.sh build/ref   # native V0 and its panoramas, whole and filled
 cd web && npm install && npm run test:v0                         # WebAssembly V0 against them
 npm run test:gpu -- small medium large --runs 3                  # V1 to V5 against V0, needs a GPU
 ```
@@ -93,12 +93,13 @@ The programs are written to `build/`:
 ### Run
 
 ```sh
-./build/stitch <left_image> <right_image> [<image> ...] <output_image> --version <0|1|2|3|4|5> [--runs N] [--crop]
+./build/stitch <left_image> <right_image> [<image> ...] <output_image> --version <0|1|2|3|4|5> [--runs N] [--crop | --rectangle]
 ```
 
 - **Images:** the right image is warped onto the left one's frame. Three or more images, of one size and left to right, are stitched onto a cylinder by V0 and V5 only. The output can be `.png`, `.jpg` or `.bmp`.
 - **`--runs N`:** repeats the stitching N times and reports the average and minimum (default 5), after one untimed warm-up. Loading and saving are excluded.
-- **`--crop`:** writes the largest rectangle that the photos cover instead of the whole canvas, with no black edge. It is found on the CPU from the panorama (`src/frame.h`), so every version gives the same crop; the demo's "Trim the empty edges" runs the same code in WebAssembly.
+- **`--crop`:** writes the largest rectangle that the photos cover instead of the whole canvas, with no black edge. It is found on the CPU from the panorama (`src/frame.h`), so every version gives the same crop; the demo's "Crop" runs the same code in WebAssembly.
+- **`--rectangle`:** warps the panorama to fill its bounding rectangle instead, after He, Chang and Sun (2013), and reports what it did; the demo's "Fill". [`docs/web.md`](docs/web.md#whole-crop-or-fill) explains it.
 
 | Version |                                         |
 | ------- | --------------------------------------- |
